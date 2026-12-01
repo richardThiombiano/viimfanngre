@@ -1,0 +1,73 @@
+name: viim-prod
+
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: viim
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?définir POSTGRES_PASSWORD}
+      POSTGRES_DB: viim
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [internal]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U viim -d viim"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    # Aucun port publié : seule l'application, sur le réseau interne, peut joindre la base.
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ENV: production
+      DATABASE_URL: postgresql+psycopg://viim:${POSTGRES_PASSWORD}@db:5432/viim
+      SECRET_KEY: ${SECRET_KEY:?définir SECRET_KEY}
+      BASE_URL: https://${DOMAIN:?définir DOMAIN}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      PHOTOS_DIR: /app/data/photos
+    volumes:
+      - photos:/app/data
+    container_name: viim-app
+    # Pas de port publié : le trafic passe par le Traefik partagé du VPS (réseau web-proxy).
+    networks: [internal, web-proxy]
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=web-proxy"
+      - "traefik.http.routers.viim.rule=Host(`${DOMAIN}`)"
+      - "traefik.http.routers.viim.entrypoints=websecure"
+      - "traefik.http.routers.viim.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.viim.middlewares=viim-body"
+      - "traefik.http.middlewares.viim-body.buffering.maxRequestBodyBytes=8388608"
+      - "traefik.http.services.viim.loadbalancer.server.port=8000"
+
+  backup:
+    image: postgres:16
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    entrypoint: ["/bin/bash", "/backup.sh"]
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+    volumes:
+      - ./deploy/backup.sh:/backup.sh:ro
+      - ./backups:/backups
+      - photos:/data:ro
+    networks: [internal]
+
+volumes:
+  pgdata:
+  photos:
+networks:
+  internal:
+    driver: bridge
+  web-proxy:
+    external: true

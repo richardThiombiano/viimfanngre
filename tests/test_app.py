@@ -3,7 +3,7 @@ import re
 import tempfile
 
 _tmp = tempfile.mkdtemp()
-os.environ["DATABASE_URL"] = f"sqlite:///{_tmp}/test.db"
+os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL", f"sqlite:///{_tmp}/test.db")
 os.environ["SECRET_KEY"] = "test-secret"
 os.environ["ADMIN_EMAIL"] = "admin@test.bf"
 os.environ["ADMIN_PASSWORD"] = "motdepasse-admin-1"
@@ -12,8 +12,14 @@ os.environ["PHOTOS_DIR"] = f"{_tmp}/photos"
 import pytest
 from fastapi.testclient import TestClient
 
+if os.environ["DATABASE_URL"].startswith("postgres") and not os.environ["DATABASE_URL"].endswith("_test"):
+    raise RuntimeError("Les tests vident la base : utilisez une base PostgreSQL dont le nom finit par _test.")
+
 from app import security
+from app.db import Base, engine
 from app.main import app
+
+Base.metadata.drop_all(engine)  # base de test toujours vide (utile avec PostgreSQL)
 
 
 @pytest.fixture()

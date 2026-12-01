@@ -1,4 +1,20 @@
 import os
+from pathlib import Path
+
+
+def _load_env_file() -> None:
+    """Lit le fichier .env à la racine du projet (sans écraser les variables déjà définies)."""
+    f = Path(__file__).resolve().parent.parent / ".env"
+    if not f.is_file():
+        return
+    for line in f.read_text().splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, v = line.split("=", 1)
+            os.environ.setdefault(k.strip(), v.strip().strip("'\""))
+
+
+_load_env_file()
 
 DATABASE_URL = os.environ.get("DATABASE_URL", "sqlite:///./viim.db")
 SECRET_KEY = os.environ.get("SECRET_KEY", "dev-secret-change-me")
