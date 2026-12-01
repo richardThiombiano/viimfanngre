@@ -1,0 +1,19 @@
+{% from "_icons.html" import icon %}
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
+<title>{% block title %}{% endblock %} · QR VIIM FAANGRÉ</title>
+<link rel="icon" href="/static/favicon.svg"><link rel="stylesheet" href="{{ asset('app.css') }}">
+</head>
+<body>
+<div class="auth">
+  <section class="auth-art">
+    <a class="brand" href="/"><span class="brand-mark">{{ icon('shield') }}</span><span><b>QR VIIM FAANGRÉ</b><small>Avira Labs</small></span></a>
+    <div style="position:relative;z-index:1"><h1>Sauver une vie, un scan à la fois.</h1><p>Un autocollant sur le casque. En cas d'accident, les proches du conducteur sont prévenus en quelques secondes.</p></div>
+    <div class="pill-list"><span>Sans application</span><span>2 000 FCFA</span><span>Burkina Faso</span></div>
+  </section>
+  <section class="auth-form"><div class="auth-box {% block boxclass %}{% endblock %}">{% block form %}{% endblock %}</div></section>
+</div>
+</body>
+</html>

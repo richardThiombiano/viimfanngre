@@ -1,0 +1,8 @@
+{% extends "public/auth_base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Erreur{% endblock %}
+{% block form %}
+<div class="stripe"></div><h2>{{ 'Page introuvable' if status == 404 else 'Une erreur est survenue' }}</h2>
+<p class="muted" style="margin:8px 0 24px">{{ message if status != 404 else 'Cette page n\'existe pas.' }}</p>
+<a class="btn primary" href="/">{{ icon('home') }} Retour à l'accueil</a>
+{% endblock %}

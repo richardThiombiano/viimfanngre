@@ -1,0 +1,86 @@
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy import inspect, select, text
+from starlette.exceptions import HTTPException
+
+from . import config
+from .db import Base, SessionLocal, engine
+from .models import User
+from .routers import admin, agent, public
+from .security import hash_password
+from .web import NeedLogin, redirect, render
+
+
+def bootstrap_admin() -> None:
+    """Crée le premier administrateur depuis ADMIN_EMAIL / ADMIN_PASSWORD, s'il n'y a aucun compte."""
+    with SessionLocal() as db:
+        if db.scalar(select(User.id).limit(1)) or not (config.ADMIN_EMAIL and config.ADMIN_PASSWORD):
+            return
+        db.add(User(name="Administrateur", email=config.ADMIN_EMAIL, role="admin",
+                    point_of_sale="Avira Labs", password_hash=hash_password(config.ADMIN_PASSWORD)))
+        db.commit()
+
+
+def migrate() -> None:
+    """Ajoute les colonnes apparues après la première version (bases existantes)."""
+    wanted = {
+        "customers": {"birth_date": "DATE", "id_number": "VARCHAR(40) DEFAULT ''",
+                      "photo_path": "VARCHAR(60) DEFAULT ''"},
+        "payments": {"provider": "VARCHAR(20) DEFAULT ''"},
+    }
+    insp = inspect(engine)
+    with engine.begin() as conn:
+        for table, columns in wanted.items():
+            if not insp.has_table(table):
+                continue
+            existing = {c["name"] for c in insp.get_columns(table)}
+            for name, ddl in columns.items():
+                if name not in existing:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    Base.metadata.create_all(engine)
+    migrate()
+    bootstrap_admin()
+    yield
+
+
+app = FastAPI(title="QR VIIM FAANGRÉ", docs_url=None, redoc_url=None, openapi_url=None,
+              lifespan=lifespan)
+app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
+app.include_router(public.router)
+app.include_router(agent.router)
+app.include_router(admin.router)
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    resp = await call_next(request)
+    h = resp.headers
+    h["X-Content-Type-Options"] = "nosniff"
+    h["X-Frame-Options"] = "DENY"
+    h["Referrer-Policy"] = "no-referrer"
+    h["Content-Security-Policy"] = (
+        "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
+        "script-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
+    if config.COOKIE_SECURE:
+        h["Strict-Transport-Security"] = "max-age=31536000"
+    return resp
+
+
+@app.exception_handler(NeedLogin)
+async def need_login(request: Request, exc: NeedLogin):
+    return redirect(exc.url)
+
+
+@app.exception_handler(HTTPException)
+async def http_error(request: Request, exc: HTTPException):
+    if exc.status_code in (400, 403, 404):
+        return render(request, "public/error.html", exc.status_code, message=exc.detail)
+    return HTMLResponse(str(exc.detail), status_code=exc.status_code)

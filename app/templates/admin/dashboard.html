@@ -1,0 +1,31 @@
+{% extends "app_base.html" %}
+{% from "_icons.html" import icon, badge %}
+{% block title %}Tableau de bord{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><div class="stripe"></div><h1>Tableau de bord</h1><p>Vue d'ensemble de QR VIIM FAANGRÉ</p></div>
+  <div class="row wrap"><a class="btn" href="/admin/export/clients.csv">{{ icon('download') }} Clients (CSV)</a><a class="btn" href="/admin/export/scans.csv">{{ icon('download') }} Scans (CSV)</a></div>
+</div>
+<div class="grid g4">
+  <div class="card stat"><div class="ico">{{ icon('users') }}</div><div><b>{{ stats.customers }}</b><span>Clients enregistrés</span></div></div>
+  <div class="card stat"><div class="ico">{{ icon('shield') }}</div><div><b>{{ stats.active }}</b><span>Autocollants actifs</span></div></div>
+  <div class="card stat"><div class="ico red">{{ icon('eye') }}</div><div><b>{{ stats.scans }}</b><span>Scans ({{ stats.scans24 }} sur 24 h)</span></div></div>
+  <div class="card stat"><div class="ico yellow">{{ icon('cash') }}</div><div><b>{{ '{:,}'.format(stats.revenue).replace(',', ' ') }}</b><span>FCFA encaissés</span></div></div>
+</div>
+<div class="grid g-main" style="margin-top:18px">
+  <div class="card" style="margin-top:0">
+    <div class="card-head"><div><h2>Autocollants vendus</h2><p class="muted small">14 derniers jours · {{ stats.today }} aujourd'hui</p></div></div>
+    <div class="bars">{% for d in chart %}<div class="bar"><b>{{ d.n if d.n }}</b><i class="{{ 'zero' if not d.n }}" style="height:{{ d.h }}%"></i><span>{{ d.label }}</span></div>{% endfor %}</div>
+  </div>
+  <div class="card" style="margin-top:0">
+    <div class="card-head"><h2>Meilleurs agents</h2></div>
+    {% if board %}<ol class="rank">{% for name, pos, n in board %}<li><div><b>{{ name }}</b><div class="muted small">{{ pos or '—' }}</div></div><span class="n">{{ n }}</span></li>{% endfor %}</ol>
+    {% else %}<div class="empty"><p>Pas encore de vente.</p></div>{% endif %}
+  </div>
+</div>
+<div class="card">
+  <div class="card-head"><h2>Derniers scans</h2><a href="/admin/scans">Tout voir</a></div>
+  {% if scans %}<div class="table-wrap"><table><tbody>{% for l in scans %}<tr><td>{{ l.at|fdate }}</td><td class="mono">{{ l.sticker.code }}</td><td>{{ badge(l.result) }}</td></tr>{% endfor %}</tbody></table></div>
+  {% else %}<div class="empty">{{ icon('eye') }}<p>Aucun scan pour le moment.</p></div>{% endif %}
+</div>
+{% endblock %}

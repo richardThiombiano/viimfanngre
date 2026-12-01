@@ -1,0 +1,24 @@
+{% macro row(c) %}
+<div class="contact">
+  <div class="field"><label>Nom du contact</label><input class="input" name="contact_name" maxlength="60" required autocomplete="off" value="{{ c.name or '' }}" placeholder="Ex. Aminata Ouédraogo"></div>
+  <div class="field"><label>Lien avec le client</label>
+    <select class="input" name="contact_relation" required>
+      <option value="" {{ 'selected' if not c.relation }} disabled>Choisir le lien…</option>
+      {% for label, items in RELATION_GROUPS %}<optgroup label="{{ label }}">{% for r in items %}<option {{ 'selected' if c.relation == r }}>{{ r }}</option>{% endfor %}</optgroup>{% endfor %}
+      {% if c.relation and c.relation not in RELATIONS %}<option selected>{{ c.relation }}</option>{% endif %}
+    </select></div>
+  <div class="field"><label>Téléphone</label><input class="input" name="contact_phone" inputmode="tel" required pattern="[0-9+ .()\-]{8,20}" autocomplete="off" value="{{ c.phone or '' }}" placeholder="70 12 34 56"></div>
+  <button type="button" class="btn danger rm" aria-label="Retirer ce contact" title="Retirer">✕</button>
+</div>
+{% endmacro %}
+{% macro contact_fields(contacts) %}
+<div id="contacts" data-max="{{ MAX_CONTACTS }}">{% for c in contacts %}{{ row(c) }}{% endfor %}</div>
+<template id="contact-tpl">{{ row({}) }}</template>
+<div class="row spread" style="margin-top:14px">
+  <button type="button" class="btn" id="add-contact">+ Ajouter un contact</button>
+  <span class="muted small" id="contact-count"></span>
+</div>
+{% endmacro %}
+{% macro errors_box(errors) %}
+{% if errors %}<div class="alert" role="alert"><div><b>Vérifiez les points suivants :</b><ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></div></div>{% endif %}
+{% endmacro %}

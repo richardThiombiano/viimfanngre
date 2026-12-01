@@ -1,0 +1,52 @@
+{% extends "app_base.html" %}
+{% from "_icons.html" import icon, badge, csrf_field %}
+{% block title %}{{ c.full_name }}{% endblock %}
+{% block content %}
+{% set s = c.sticker %}
+<div class="page-head">
+  <div class="row">{% if c.photo_path %}<img class="avatar lg photo" src="/agent/clients/{{ c.id }}/photo" alt="Photo de {{ c.full_name }}">{% else %}<span class="avatar lg">{{ c.full_name|initials }}</span>{% endif %}<div><h1>{{ c.full_name }}</h1><p>{{ fmt_phone(c.phone) }} · client depuis le {{ c.created_at|fday }}</p></div></div>
+  <div class="row wrap">
+    <a class="btn" href="/agent/clients/{{ c.id }}/modifier">{{ icon('edit') }} Modifier</a>
+    <a class="btn primary" href="/agent/clients/{{ c.id }}/remise">{{ icon('printer') }} Imprimer</a>
+  </div>
+</div>
+<div class="grid g-main">
+  <div class="stack">
+    <div class="card">
+      <div class="card-head"><h2>Contacts d'urgence</h2><span class="muted small">{{ c.contacts|length }} / {{ MAX_CONTACTS }}</span></div>
+      <div class="table-wrap"><table><tbody>{% for k in c.contacts %}<tr>
+        <td><div class="who"><span class="avatar">{{ k.name|initials }}</span><div><b>{{ k.name }}</b><span>{{ k.relation }}</span></div></div></td>
+        <td style="text-align:right"><a class="btn sm" href="tel:{{ k.phone }}">{{ icon('phone') }} {{ fmt_phone(k.phone) }}</a></td>
+      </tr>{% endfor %}</tbody></table></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Derniers scans</h2></div>
+      {% if scans %}<div class="table-wrap"><table><tbody>{% for l in scans %}<tr><td>{{ l.at|fdate }}</td><td class="mono">{{ l.sticker.code }}</td><td>{{ badge(l.result) }}</td></tr>{% endfor %}</tbody></table></div>
+      {% else %}<div class="empty"><p>Cet autocollant n'a pas encore été scanné.</p></div>{% endif %}
+    </div>
+  </div>
+  <div class="stack">
+    <div class="card">
+      <div class="card-head"><h2>Autocollant</h2>{{ badge(s.status) }}</div>
+      <dl class="facts"><dt>Code</dt><dd class="mono">{{ s.code }}</dd><dt>Créé le</dt><dd>{{ s.created_at|fdate }}</dd><dt>Enregistré par</dt><dd>{{ c.agent.name if c.agent else '—' }}</dd></dl>
+      <div class="stack" style="margin-top:20px">
+        <form method="post" action="/agent/clients/{{ c.id }}/statut">{{ csrf_field(csrf) }}
+          {% if s.status == 'active' %}<button class="btn danger" style="width:100%">{{ icon('power') }} Désactiver l'autocollant</button>
+          {% elif s.status == 'disabled' %}<button class="btn primary" style="width:100%">{{ icon('power') }} Réactiver l'autocollant</button>{% endif %}</form>
+        <form method="post" action="/agent/clients/{{ c.id }}/remplacer" data-confirm="Remplacer l'autocollant ? L'ancien QR code cessera de fonctionner.">{{ csrf_field(csrf) }}
+          <button class="btn" style="width:100%">{{ icon('refresh') }} Remplacer (casque perdu ou changé)</button></form>
+        <form method="post" action="/agent/clients/{{ c.id }}/code" data-confirm="Générer un nouveau code d'accès ? L'ancien ne fonctionnera plus.">{{ csrf_field(csrf) }}
+          <button class="btn" style="width:100%">{{ icon('key') }} Nouveau code d'accès</button></form>
+      </div>
+    </div>
+    <div class="card">
+      <h3 style="margin-bottom:12px">Identité et informations médicales</h3>
+      <dl class="facts" style="grid-template-columns:140px 1fr"><dt>Né(e) le</dt><dd>{% if c.birth_date %}{{ c.birth_date|fday }} ({{ c.age }} ans){% else %}<span class="muted">À compléter</span>{% endif %}</dd><dt>Pièce d'identité</dt><dd>{{ c.id_number or '—' }}</dd><dt>Groupe sanguin</dt><dd>{{ c.blood_group or '—' }}</dd><dt>Allergie</dt><dd>{{ c.allergy or '—' }}</dd></dl>
+    </div>
+    {% if user.is_admin %}
+    <form method="post" action="/agent/clients/{{ c.id }}/supprimer" data-confirm="Supprimer définitivement ce client et ses données ? Cette action est irréversible.">{{ csrf_field(csrf) }}
+      <button class="btn danger" style="width:100%">{{ icon('trash') }} Supprimer les données du client</button></form>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

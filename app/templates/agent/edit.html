@@ -1,0 +1,32 @@
+{% extends "app_base.html" %}
+{% from "_icons.html" import icon, csrf_field, silhouette %}
+{% from "_contacts.html" import contact_fields, errors_box %}
+{% block title %}Modifier {{ c.full_name }}{% endblock %}
+{% block content %}
+{% set p = form_person or c %}
+<div class="page-head"><div><div class="stripe"></div><h1>Modifier la fiche</h1><p>{{ c.full_name }}</p></div></div>
+{{ errors_box(errors) }}
+<form method="post" enctype="multipart/form-data" novalidate style="margin-top:18px" id="edit-form">
+  {{ csrf_field(csrf) }}
+  <div class="card">
+    <div class="card-head"><h2>Informations du client</h2></div>
+    <div class="photo-field">
+      <div class="photo-frame"><i class="tl"></i><i class="tr"></i><i class="bl"></i><i class="br"></i>
+        <label for="photo" class="photo-preview" id="photo-preview">{% if c.photo_path %}<img src="/agent/clients/{{ c.id }}/photo" alt="">{% else %}{{ silhouette() }}<span>Cliquez ici pour choisir la photo</span>{% endif %}</label></div>
+      <div class="field"><label for="photo">Photo du client <span class="opt">(laisser vide pour la conserver)</span></label>
+        <input class="input" type="file" id="photo" name="photo" accept="image/jpeg,image/png,image/webp" capture="user" data-preview="#photo-preview"></div>
+    </div>
+    <div class="form-grid">
+      <div class="field"><label>Prénom</label><input class="input" name="first_name" required maxlength="60" value="{{ p.first_name }}"></div>
+      <div class="field"><label>Nom</label><input class="input" name="last_name" required maxlength="60" value="{{ p.last_name }}"></div>
+      <div class="field"><label>Téléphone</label><input class="input" name="phone" required value="{{ p.phone_raw if form_person else p.phone }}"></div>
+      <div class="field"><label>Date de naissance</label><input class="input" type="date" name="birth_date" required min="1900-01-01" max="{{ today() }}" value="{{ p.birth_raw if form_person else (p.birth_date.isoformat() if p.birth_date else '') }}"><span class="hint age-hint" aria-live="polite"></span></div>
+      <div class="field"><label>N° de pièce d'identité <span class="opt">(facultatif)</span></label><input class="input" name="id_number" maxlength="40" value="{{ p.id_number or '' }}"></div>
+      <div class="field"><label>Groupe sanguin</label><select class="input" name="blood_group"><option value="">Non renseigné</option>{% for g in BLOOD_GROUPS %}<option {{ 'selected' if p.blood_group == g }}>{{ g }}</option>{% endfor %}</select></div>
+      <div class="field full"><label>Allergie connue</label><input class="input" name="allergy" maxlength="120" value="{{ p.allergy }}"></div>
+    </div>
+  </div>
+  <div class="card"><div class="card-head"><h2>Contacts d'urgence</h2></div>{{ contact_fields(form_contacts or c.contacts) }}</div>
+  <div class="row" style="margin-top:20px;justify-content:flex-end"><a class="btn lg" href="/agent/clients/{{ c.id }}">Annuler</a><button class="btn primary lg">{{ icon('check') }} Enregistrer</button></div>
+</form>
+{% endblock %}

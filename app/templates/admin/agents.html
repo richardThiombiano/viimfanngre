@@ -1,0 +1,35 @@
+{% extends "app_base.html" %}
+{% from "_icons.html" import icon, csrf_field %}
+{% from "_contacts.html" import errors_box %}
+{% block title %}Équipe{% endblock %}
+{% block content %}
+<div class="page-head"><div><div class="stripe"></div><h1>Équipe</h1><p>Un compte par agent. Désactivez un compte pour couper immédiatement son accès.</p></div></div>
+{{ errors_box(errors) }}
+<div class="grid g-main" style="margin-top:{{ 18 if errors else 0 }}px">
+  <div class="card" style="margin-top:0">
+    <div class="table-wrap"><table>
+      <thead><tr><th>Compte</th><th>Point de vente</th><th>Ventes</th><th>Statut</th><th></th></tr></thead>
+      <tbody>{% for u, n in rows %}<tr>
+        <td><div class="who"><span class="avatar">{{ u.name|initials }}</span><div><b>{{ u.name }}{{ ' · admin' if u.is_admin }}</b><span>{{ u.email }}</span></div></div></td>
+        <td>{{ u.point_of_sale or '—' }}</td><td>{{ n }}</td>
+        <td><span class="badge {{ 'active' if u.active else 'disabled' }}">{{ 'Actif' if u.active else 'Désactivé' }}</span></td>
+        <td><div class="row wrap" style="justify-content:flex-end">
+          {% if u.id != user.id %}<form method="post" action="/admin/agents/{{ u.id }}/statut">{{ csrf_field(csrf) }}<button class="btn sm {{ 'danger' if u.active }}">{{ 'Désactiver' if u.active else 'Réactiver' }}</button></form>{% endif %}
+          <form method="post" action="/admin/agents/{{ u.id }}/mot-de-passe" class="row" style="gap:6px">{{ csrf_field(csrf) }}<input class="input" style="width:150px;padding:6px 10px" type="password" name="password" minlength="10" required placeholder="Nouveau mot de passe" autocomplete="new-password"><button class="btn sm">OK</button></form>
+        </div></td>
+      </tr>{% endfor %}</tbody>
+    </table></div>
+  </div>
+  <div class="card" style="margin-top:0">
+    <div class="card-head"><h2>Ajouter un compte</h2></div>
+    <form method="post" class="stack" autocomplete="off">{{ csrf_field(csrf) }}
+      <div class="field"><label>Nom complet</label><input class="input" name="name" required maxlength="80" value="{{ f.name or '' }}"></div>
+      <div class="field"><label>E-mail</label><input class="input" type="email" name="email" required value="{{ f.email or '' }}"></div>
+      <div class="field"><label>Point de vente</label><input class="input" name="point_of_sale" maxlength="80" value="{{ f.point_of_sale or '' }}" placeholder="Ex. Marché de Ouaga 2000"></div>
+      <div class="field"><label>Mot de passe provisoire</label><input class="input" type="password" name="password" required minlength="10" autocomplete="new-password"><span class="hint">10 caractères minimum.</span></div>
+      <div class="field"><label>Rôle</label><select class="input" name="role"><option value="agent">Agent</option><option value="admin" {{ 'selected' if f.role == 'admin' }}>Administrateur</option></select></div>
+      <button class="btn primary">{{ icon('plus') }} Créer le compte</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

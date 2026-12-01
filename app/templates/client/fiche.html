@@ -1,0 +1,26 @@
+{% extends "public/auth_base.html" %}
+{% from "_icons.html" import icon, badge, csrf_field %}
+{% from "_contacts.html" import contact_fields, errors_box %}
+{% block title %}Ma fiche{% endblock %}
+{% block boxclass %}wide{% endblock %}
+{% block form %}
+{% set s = customer.sticker %}{% set p = form_person or customer %}
+<h2>Bonjour {{ customer.first_name }}</h2>
+<div class="row spread" style="margin:10px 0 18px"><span class="muted">Autocollant <span class="mono">{{ s.code }}</span></span>{{ badge(s.status) }}</div>
+{% if saved %}<div class="alert ok" style="margin-bottom:16px">{{ icon('check') }}<div>Vos informations ont été enregistrées.</div></div>{% endif %}
+{{ errors_box(errors) }}
+<form method="post" action="/client/enregistrer" class="stack" id="edit-form" novalidate style="margin-top:16px">{{ csrf_field(csrf) }}
+  <div class="field"><label>Groupe sanguin</label><select class="input" name="blood_group"><option value="">Non renseigné</option>{% for g in BLOOD_GROUPS %}<option {{ 'selected' if p.blood_group == g }}>{{ g }}</option>{% endfor %}</select></div>
+  <div class="field"><label>Allergie connue</label><input class="input" name="allergy" maxlength="120" value="{{ p.allergy }}"></div>
+  <h3 style="margin-top:8px">Contacts d'urgence</h3>
+  {{ contact_fields(form_contacts or customer.contacts) }}
+  <button class="btn primary lg" style="width:100%">{{ icon('check') }} Enregistrer</button>
+</form>
+{% if s.status in ('active', 'disabled') %}
+<form method="post" action="/client/statut" style="margin-top:14px" data-confirm="{{ 'Désactiver votre autocollant ? Les contacts ne seront plus affichés.' if s.status == 'active' else 'Réactiver votre autocollant ?' }}">{{ csrf_field(csrf) }}
+  <button class="btn {{ 'danger' if s.status == 'active' }}" style="width:100%">{{ icon('power') }} {{ 'Désactiver mon autocollant' if s.status == 'active' else 'Réactiver mon autocollant' }}</button></form>
+{% endif %}
+<form method="post" action="/deconnexion" style="margin-top:10px">{{ csrf_field(csrf) }}<button class="btn" style="width:100%">Me déconnecter</button></form>
+<p class="muted small" style="margin-top:16px">Pour changer votre nom ou votre numéro, ou demander la suppression de vos données, rendez-vous auprès d'un agent.</p>
+<script src="{{ asset('app.js') }}"></script>
+{% endblock %}

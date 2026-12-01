@@ -1,0 +1,116 @@
+from datetime import date, datetime, timezone
+
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, String
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from .db import Base
+
+
+def now() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+class User(Base):
+    """Compte de l'équipe : un agent (point de vente) ou un administrateur."""
+    __tablename__ = "users"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(80))
+    email: Mapped[str] = mapped_column(String(120), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(300))
+    role: Mapped[str] = mapped_column(String(10), default="agent")  # agent | admin
+    point_of_sale: Mapped[str] = mapped_column(String(80), default="")
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+    @property
+    def is_admin(self) -> bool:
+        return self.role == "admin"
+
+
+class Customer(Base):
+    __tablename__ = "customers"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    first_name: Mapped[str] = mapped_column(String(60))
+    last_name: Mapped[str] = mapped_column(String(60))
+    phone: Mapped[str] = mapped_column(String(20), unique=True, index=True)
+    birth_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    id_number: Mapped[str] = mapped_column(String(40), default="")
+    photo_path: Mapped[str] = mapped_column(String(60), default="")
+    blood_group: Mapped[str] = mapped_column(String(4), default="")
+    allergy: Mapped[str] = mapped_column(String(120), default="")
+    access_salt: Mapped[str] = mapped_column(String(32), default="")
+    access_hash: Mapped[str] = mapped_column(String(64), default="")
+    consent_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now, index=True)
+
+    agent: Mapped["User | None"] = relationship()
+    contacts: Mapped[list["Contact"]] = relationship(
+        cascade="all, delete-orphan", order_by="Contact.position")
+    stickers: Mapped[list["Sticker"]] = relationship(
+        cascade="all, delete-orphan", order_by="Sticker.id")
+    payments: Mapped[list["Payment"]] = relationship(cascade="all, delete-orphan")
+
+    @property
+    def full_name(self) -> str:
+        return f"{self.first_name} {self.last_name}"
+
+    @property
+    def age(self) -> int | None:
+        if not self.birth_date:
+            return None
+        t = now().date()
+        return t.year - self.birth_date.year - ((t.month, t.day) < (self.birth_date.month, self.birth_date.day))
+
+    @property
+    def sticker(self) -> "Sticker | None":
+        """L'autocollant courant : le plus récent."""
+        return self.stickers[-1] if self.stickers else None
+
+
+class Contact(Base):
+    __tablename__ = "contacts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"), index=True)
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    name: Mapped[str] = mapped_column(String(60))
+    relation: Mapped[str] = mapped_column(String(30))
+    phone: Mapped[str] = mapped_column(String(20))
+
+
+class Sticker(Base):
+    __tablename__ = "stickers"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    token: Mapped[str] = mapped_column(String(32), unique=True, index=True)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"), index=True)
+    status: Mapped[str] = mapped_column(String(10), default="active")  # active | disabled | replaced
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+    @property
+    def code(self) -> str:
+        return f"VF-{self.id:06d}"
+
+
+class Payment(Base):
+    """Trace de l'encaissement fait par l'agent. Aucune donnée bancaire."""
+    __tablename__ = "payments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"), index=True)
+    amount: Mapped[int] = mapped_column(Integer)
+    method: Mapped[str] = mapped_column(String(20))  # especes | mobile_money
+    provider: Mapped[str] = mapped_column(String(20), default="")  # orange | moov | telecel | wave | sank
+    reference: Mapped[str] = mapped_column(String(40), default="")
+    agent_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now, index=True)
+
+    agent: Mapped["User | None"] = relationship()
+
+
+class ScanLog(Base):
+    __tablename__ = "scan_logs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sticker_id: Mapped[int] = mapped_column(ForeignKey("stickers.id", ondelete="CASCADE"), index=True)
+    result: Mapped[str] = mapped_column(String(10))  # ok | inactive
+    at: Mapped[datetime] = mapped_column(DateTime, default=now, index=True)
+
+    sticker: Mapped["Sticker"] = relationship()

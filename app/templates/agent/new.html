@@ -1,0 +1,73 @@
+{% extends "app_base.html" %}
+{% from "_icons.html" import icon, csrf_field, silhouette %}
+{% from "_contacts.html" import contact_fields, errors_box %}
+{% block title %}Nouveau client{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><div class="stripe"></div><h1>Nouveau client</h1><p>Enregistrez le client, ses contacts d'urgence et son paiement. Le QR code est généré à la fin.</p></div>
+</div>
+<ol class="stepper" id="stepper">
+  <li class="current">Le client</li><li>Contacts d'urgence</li><li>Vérification</li><li>Paiement</li>
+</ol>
+{{ errors_box(errors) }}
+<form method="post" id="wizard" enctype="multipart/form-data" novalidate autocomplete="off" style="margin-top:18px">
+  {{ csrf_field(csrf) }}
+  <section class="card wizard-step current">
+    <div class="card-head"><div><h2>Informations du client</h2><p class="muted">Le nom, la photo, l'âge, le téléphone, le groupe sanguin et l'allergie seront visibles par la personne qui scanne le casque.</p></div></div>
+    <div class="photo-field">
+      <div class="photo-frame"><i class="tl"></i><i class="tr"></i><i class="bl"></i><i class="br"></i>
+        <label for="photo" class="photo-preview" id="photo-preview">{{ silhouette() }}<span>Cliquez ici pour choisir la photo</span></label></div>
+      <div class="field"><label for="photo">Photo du client <span class="opt">(facultatif)</span></label>
+        <input class="input" type="file" id="photo" name="photo" accept="image/jpeg,image/png,image/webp" capture="user" data-preview="#photo-preview">
+        <span class="hint">JPEG, PNG ou WebP, 5 Mo maximum.{% if errors %} Resélectionnez la photo si vous l'aviez ajoutée.{% endif %} Elle s'affiche sur la page de scan pour aider les secours à reconnaître le conducteur.</span></div>
+    </div>
+    <div class="form-grid">
+      <div class="field"><label for="first_name">Prénom</label><input class="input" id="first_name" name="first_name" required maxlength="60" value="{{ f.first_name or '' }}"></div>
+      <div class="field"><label for="last_name">Nom</label><input class="input" id="last_name" name="last_name" required maxlength="60" value="{{ f.last_name or '' }}"></div>
+      <div class="field"><label for="phone">Téléphone</label><input class="input" id="phone" name="phone" inputmode="tel" required pattern="[0-9+ .()\-]{8,20}" placeholder="70 12 34 56" value="{{ f.phone_raw or '' }}"><span class="hint">Ce numéro sert à retrouver sa fiche. Format local à 8 chiffres ou international.</span></div>
+      <div class="field"><label for="birth_date">Date de naissance</label><input class="input" type="date" id="birth_date" name="birth_date" required min="1900-01-01" max="{{ today() }}" value="{{ f.birth_raw or '' }}"><span class="hint age-hint" aria-live="polite"></span></div>
+      <div class="field"><label for="id_number">N° de pièce d'identité <span class="opt">(facultatif)</span></label><input class="input" id="id_number" name="id_number" maxlength="40" placeholder="CNIB, passeport…" value="{{ f.id_number or '' }}"><span class="hint">Au scan, seuls les 3 derniers caractères sont visibles.</span></div>
+      <div class="field"><label for="blood_group">Groupe sanguin <span class="opt">(facultatif)</span></label>
+        <select class="input" id="blood_group" name="blood_group"><option value="">Non renseigné</option>{% for g in BLOOD_GROUPS %}<option {{ 'selected' if f.blood_group == g }}>{{ g }}</option>{% endfor %}</select></div>
+      <div class="field full"><label for="allergy">Allergie connue <span class="opt">(facultatif)</span></label><input class="input" id="allergy" name="allergy" maxlength="120" placeholder="Ex. Pénicilline" value="{{ f.allergy or '' }}"></div>
+    </div>
+    <div class="wizard-nav"><span></span><button type="button" class="btn primary lg" data-next>Continuer {{ icon('right') }}</button></div>
+  </section>
+
+  <section class="card wizard-step">
+    <div class="card-head"><div><h2>Contacts d'urgence</h2><p class="muted">Les personnes à prévenir en priorité, de 1 à {{ MAX_CONTACTS }}. Demandez au client de les informer.</p></div></div>
+    {{ contact_fields(contacts) }}
+    <div class="wizard-nav"><button type="button" class="btn lg" data-prev>{{ icon('left') }} Retour</button><button type="button" class="btn primary lg" data-next>Continuer {{ icon('right') }}</button></div>
+  </section>
+
+  <section class="card wizard-step">
+    <div class="card-head"><div><h2>Vérification avec le client</h2><p class="muted">Faites relire ces informations au client avant de continuer.</p></div></div>
+    <div class="recap">
+      <div class="box"><h3>Client</h3><img id="recap-photo" class="recap-photo" alt="" hidden><ul id="recap-who" style="padding-left:18px;margin:0"></ul></div>
+      <div class="box"><h3>Contacts d'urgence</h3><ul id="recap-contacts" style="padding-left:18px;margin:0"></ul></div>
+      <div class="full"><label class="check"><input type="checkbox" name="consent" required>
+        <span><b>Le client est d'accord.</b> Il accepte que ces informations s'affichent à toute personne qui scanne son casque, et il préviendra ses contacts qu'ils figurent sur l'autocollant. Son nom complet, sa photo, sa date de naissance, son téléphone et la fin de son numéro de pièce d'identité s'affichent aussi.</span></label></div>
+    </div>
+    <div class="wizard-nav"><button type="button" class="btn lg" data-prev>{{ icon('left') }} Modifier</button><button type="button" class="btn primary lg" data-next>Tout est correct {{ icon('right') }}</button></div>
+  </section>
+
+  <section class="card wizard-step">
+    <div class="card-head"><div><h2>Paiement</h2><p class="muted">Encaissez l'autocollant avant de générer le QR code.</p></div><div class="price">{{ PRICE|fcfa }}</div></div>
+    <div class="choices">
+      <label class="choice"><input type="radio" name="method" value="especes" required {{ 'checked' if pay.method == 'especes' }}><span>{{ icon('cash') }} Espèces</span></label>
+      <label class="choice"><input type="radio" name="method" value="mobile_money" {{ 'checked' if pay.method == 'mobile_money' }}><span>{{ icon('mobile') }} Mobile Money</span></label>
+    </div>
+    <div id="mm-box" hidden>
+      <p class="label" style="margin:20px 0 10px">Opérateur Mobile Money</p>
+      <div class="providers">
+        {% for key, name in PAYMENT_PROVIDERS.items() %}
+        <label class="provider"><input type="radio" name="provider" value="{{ key }}" {{ 'checked' if pay.provider == key }}>
+          <span><img src="{{ asset('logos/' ~ key ~ '.svg') }}" alt="" width="96" height="51"><b>{{ name }}</b></span></label>
+        {% endfor %}
+      </div>
+      <div class="field" id="reference-box" style="margin-top:16px"><label for="reference">Référence de la transaction</label><input class="input" id="reference" name="reference" maxlength="40" value="{{ pay.reference or '' }}"><span class="hint">Recopiez l'identifiant du SMS de confirmation.</span></div>
+    </div>
+    <div class="wizard-nav"><button type="button" class="btn lg" data-prev>{{ icon('left') }} Retour</button><button type="submit" class="btn primary lg" id="submit-btn">{{ icon('qr') }}<span>Générer le QR code</span></button></div>
+  </section>
+</form>
+{% endblock %}

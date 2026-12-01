@@ -1,0 +1,12 @@
+{% extends "public/auth_base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Connexion{% endblock %}
+{% block form %}
+<h2>Connexion</h2><p class="muted" style="margin-bottom:24px">Espace réservé à l'équipe d'Avira Labs.</p>
+{% if error %}<div class="alert" role="alert" style="margin-bottom:16px">{{ icon('alert') }}<div>{{ error }}</div></div>{% endif %}
+<form method="post" class="stack"><input type="hidden" name="next" value="{{ next }}">
+  <div class="field"><label for="email">Adresse e-mail</label><input class="input" id="email" type="email" name="email" required autofocus autocomplete="username" value="{{ email or '' }}"></div>
+  <div class="field"><label for="password">Mot de passe</label><input class="input" id="password" type="password" name="password" required autocomplete="current-password"></div>
+  <button class="btn primary lg" style="width:100%">Se connecter</button>
+</form>
+{% endblock %}

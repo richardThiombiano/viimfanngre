@@ -1,0 +1,29 @@
+{% extends "app_base.html" %}
+{% from "_icons.html" import icon, badge %}
+{% block title %}Mon activité{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><div class="stripe"></div><h1>Bonjour {{ user.name.split()[0] }}</h1><p>{{ user.point_of_sale or 'Votre activité de vente' }}</p></div>
+  <a class="btn primary lg" href="/agent/clients/nouveau">{{ icon('user-plus') }} Nouveau client</a>
+</div>
+<div class="grid g3">
+  <div class="card stat"><div class="ico">{{ icon('qr') }}</div><div><b>{{ today }}</b><span>Autocollants aujourd'hui</span></div></div>
+  <div class="card stat"><div class="ico yellow">{{ icon('chart') }}</div><div><b>{{ month }}</b><span>Ce mois-ci</span></div></div>
+  <div class="card stat"><div class="ico red">{{ icon('shield') }}</div><div><b>{{ total }}</b><span>Au total</span></div></div>
+</div>
+<div class="card" style="margin-top:18px">
+  <div class="card-head"><h2>Rechercher un client</h2></div>
+  <form class="row" method="get" action="/agent/clients"><div class="search"><input class="input" name="q" placeholder="Nom ou numéro de téléphone" aria-label="Rechercher"><button class="btn primary">Chercher</button></div></form>
+</div>
+<div class="card">
+  <div class="card-head"><h2>Vos derniers enregistrements</h2><a href="/agent/clients">Voir tout</a></div>
+  {% if recent %}
+  <div class="table-wrap"><table><tbody>
+  {% for c in recent %}<tr>
+    <td><a class="who" href="/agent/clients/{{ c.id }}"><span class="avatar">{{ c.full_name|initials }}</span><div><b>{{ c.full_name }}</b><span>{{ fmt_phone(c.phone) }}</span></div></a></td>
+    <td class="muted">{{ c.created_at|fdate }}</td><td>{{ badge(c.sticker.status) }}</td>
+  </tr>{% endfor %}
+  </tbody></table></div>
+  {% else %}<div class="empty">{{ icon('users') }}<p>Aucun client enregistré pour le moment.</p></div>{% endif %}
+</div>
+{% endblock %}

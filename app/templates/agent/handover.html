@@ -1,0 +1,44 @@
+{% extends "app_base.html" %}
+{% from "_icons.html" import icon, csrf_field %}
+{% block title %}Remise de l'autocollant{% endblock %}
+{% block content %}
+{% set s = c.sticker %}
+<div class="page-head no-print">
+  <div><div class="stripe"></div><h1>QR code généré pour {{ c.full_name }}</h1><p>Imprimez l'autocollant, collez-le sur le casque devant le client, puis testez le scan.</p></div>
+  <a class="btn" href="/agent/clients/{{ c.id }}">Voir la fiche</a>
+</div>
+{% if s.status != 'active' %}<div class="alert info no-print" style="margin-bottom:18px">{{ icon('alert') }}<div>Cet autocollant est <b>{{ 'désactivé' if s.status == 'disabled' else 'remplacé' }}</b> : son QR code n'affiche plus les contacts.</div></div>{% endif %}
+<div class="handover">
+  <div class="card sticker-block">
+    <div class="card-head no-print"><h2>1. Autocollant</h2><button class="btn primary" data-print="sticker">{{ icon('printer') }} Imprimer</button></div>
+    <div class="preview"><div class="sticker">
+      <div class="top">En cas d'accident</div>
+      <div class="qr">{{ qr_svg(scan_url(s.token)) }}</div>
+      <div class="bot"><b>Scannez · Appelez ses proches</b><small>QR VIIM FAANGRÉ</small><div class="id">{{ s.code }}</div></div>
+    </div></div>
+    <p class="muted small no-print" style="margin-top:14px">Imprimez à 100 % (sans mise à l'échelle). Le QR code fait environ 4 cm : à coller sur une surface plate, près de la visière.</p>
+  </div>
+  <div class="card receipt-block">
+    <div class="card-head no-print"><h2>2. Reçu avec code d'accès</h2>{% if code %}<button class="btn primary" data-print="receipt">{{ icon('printer') }} Imprimer</button>{% endif %}</div>
+    {% if code %}
+    <div class="preview"><div class="receipt">
+      <h4>QR VIIM FAANGRÉ</h4><div class="c">Avira Labs · Ouagadougou</div><hr>
+      <div class="line"><span>Client</span><b>{{ c.full_name }}</b></div>
+      <div class="line"><span>Autocollant</span><b>{{ s.code }}</b></div>
+      <div class="line"><span>Date</span><b>{{ c.created_at|fdate }}</b></div>
+      <div class="line"><span>Agent</span><b>{{ user.name }}</b></div>
+      {% if c.payments %}{% set pay = c.payments[0] %}<div class="line"><span>Montant payé</span><b>{{ pay.amount|fcfa }}</b></div>
+      <div class="line"><span>Paiement</span><b>{{ PAYMENT_PROVIDERS.get(pay.provider) or PAYMENT_METHODS.get(pay.method, '') }}</b></div>{% endif %}
+      <hr><div class="c">Votre code d'accès personnel</div>
+      <div class="code">{{ code }}</div>
+      <div class="c">Pour modifier vos contacts ou désactiver votre autocollant, rendez-vous sur<br><b>{{ BASE_URL }}/client</b><br>avec votre numéro de téléphone et ce code.<br><br><b>Gardez ce reçu en lieu sûr.</b></div>
+    </div></div>
+    <div class="alert info no-print" style="margin-top:14px">{{ icon('alert') }}<div>Le code n'est affiché qu'une fois. Si cette page est fermée avant l'impression, générez un nouveau code depuis la fiche du client.</div></div>
+    {% else %}
+    <div class="empty no-print">{{ icon('key') }}<p>Le code d'accès n'est plus affiché.</p>
+      <form method="post" action="/agent/clients/{{ c.id }}/code" style="margin-top:14px" data-confirm="Générer un nouveau code d'accès ? L'ancien ne fonctionnera plus.">{{ csrf_field(csrf) }}<button class="btn primary">{{ icon('key') }} Générer un nouveau code</button></form></div>
+    {% endif %}
+  </div>
+</div>
+<div class="card no-print"><div class="row spread wrap"><div><h3>3. Testez le scan</h3><p class="muted">Scannez l'autocollant avec votre téléphone pour vérifier que la page des contacts s'ouvre.</p></div><a class="btn" target="_blank" rel="noopener" href="{{ scan_url(s.token) }}">{{ icon('eye') }} Ouvrir la page de scan</a></div></div>
+{% endblock %}

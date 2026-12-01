@@ -1,0 +1,13 @@
+{% extends "public/auth_base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Espace client{% endblock %}
+{% block form %}
+<h2>Mon autocollant</h2><p class="muted" style="margin-bottom:24px">Connectez-vous avec votre numéro de téléphone et le code d'accès imprimé sur votre reçu.</p>
+{% if error %}<div class="alert" role="alert" style="margin-bottom:16px">{{ icon('alert') }}<div>{{ error }}</div></div>{% endif %}
+<form method="post" class="stack">
+  <div class="field"><label for="phone">Numéro de téléphone</label><input class="input" id="phone" name="phone" inputmode="tel" required autofocus placeholder="70 12 34 56" value="{{ phone or '' }}"></div>
+  <div class="field"><label for="code">Code d'accès</label><input class="input mono" id="code" name="code" required autocomplete="off" placeholder="XXXX-XXXX" style="text-transform:uppercase;letter-spacing:.1em"></div>
+  <button class="btn primary lg" style="width:100%">Accéder à ma fiche</button>
+</form>
+<p class="muted small" style="margin-top:20px">Code perdu ? Présentez-vous auprès d'un agent QR VIIM FAANGRÉ avec une pièce d'identité.</p>
+{% endblock %}

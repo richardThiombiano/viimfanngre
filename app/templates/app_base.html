@@ -1,0 +1,43 @@
+{% from "_icons.html" import icon, csrf_field %}
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{% block title %}{% endblock %} · QR VIIM FAANGRÉ</title>
+<link rel="icon" href="/static/favicon.svg">
+<link rel="stylesheet" href="{{ asset('app.css') }}">
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <a class="brand" href="{{ '/admin' if user.is_admin else '/agent' }}">
+      <span class="brand-mark">{{ icon('shield') }}</span>
+      <span><b>QR VIIM FAANGRÉ</b><small>Avira Labs</small></span>
+    </a>
+    <nav class="nav">
+      <a class="cta" href="/agent/clients/nouveau">{{ icon('user-plus') }} Nouveau client</a>
+      <a href="/agent" class="{{ 'active' if nav == 'home' }}">{{ icon('home') }} Mon activité</a>
+      <a href="/agent/clients" class="{{ 'active' if nav == 'clients' }}">{{ icon('users') }} Clients</a>
+      {% if user.is_admin %}
+      <div class="nav-label">Administration</div>
+      <a href="/admin" class="{{ 'active' if nav == 'admin' }}">{{ icon('chart') }} Tableau de bord</a>
+      <a href="/admin/agents" class="{{ 'active' if nav == 'agents' }}">{{ icon('key') }} Équipe</a>
+      <a href="/admin/scans" class="{{ 'active' if nav == 'scans' }}">{{ icon('eye') }} Journal des scans</a>
+      {% endif %}
+    </nav>
+    <div class="me">
+      <span class="avatar">{{ user.name|initials }}</span>
+      <div><b>{{ user.name }}</b><small>{{ user.point_of_sale or ('Administrateur' if user.is_admin else 'Agent') }}</small></div>
+      <form method="post" action="/deconnexion">{{ csrf_field(csrf) }}<button title="Se déconnecter" aria-label="Se déconnecter">{{ icon('logout') }}</button></form>
+    </div>
+  </aside>
+  <main class="main">
+    <button class="btn menu-btn no-print" id="menu-btn" aria-label="Menu">{{ icon('menu') }} Menu</button>
+    {% block content %}{% endblock %}
+  </main>
+</div>
+<script src="{{ asset('app.js') }}"></script>
+</body>
+</html>

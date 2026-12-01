@@ -1,0 +1,33 @@
+{% extends "public/scan_base.html" %}
+{% from "_icons.html" import icon %}
+{% block body %}
+<header class="alarm"><span class="pulse"></span><div><b>Urgence</b><small>Un conducteur a peut-être besoin d'aide</small></div></header>
+<section class="person">
+  {% if customer.photo_path %}<img class="photo" src="/s/{{ token }}/photo" alt="Photo de {{ customer.full_name }}">{% else %}<div class="avatar">{{ customer.first_name[:1]|upper }}</div>{% endif %}
+  <div><h1>{{ customer.full_name }}</h1><p>{% if customer.age is not none %}<b class="age">{{ customer.age|fage }}</b> · {% endif %}Conducteur de deux-roues</p></div>
+</section>
+{% if customer.blood_group or customer.allergy %}
+<section class="chips">
+  {% if customer.blood_group %}<div class="chip red"><small>Groupe sanguin</small><b>{{ customer.blood_group }}</b></div>{% endif %}
+  {% if customer.allergy %}<div class="chip"><small>Allergie</small><b>{{ customer.allergy }}</b></div>{% endif %}
+</section>
+{% endif %}
+<section class="idcard">
+  <h3>Identité</h3>
+  <dl>
+    {% if customer.birth_date %}<dt>Né(e) le</dt><dd>{{ customer.birth_date|fday }} · {{ customer.age|fage }}</dd>{% endif %}
+    <dt>Téléphone</dt><dd><a href="tel:{{ customer.phone }}">{{ fmt_phone(customer.phone) }}</a></dd>
+    {% if customer.id_number %}<dt>Pièce d'identité</dt><dd class="mono">{{ customer.id_number|mask_id }}</dd>{% endif %}
+  </dl>
+</section>
+<h2>Prévenez ses proches</h2>
+<p class="lead">Appuyez sur un nom pour appeler. Si la personne ne répond pas, essayez le contact suivant.</p>
+<ul class="contacts">
+{% for c in customer.contacts %}
+  <li><a class="call" href="tel:{{ c.phone }}">
+    <span class="who"><b>{{ c.name }}</b><small>{{ c.relation }} · {{ fmt_phone(c.phone) }}</small></span>
+    <span class="go">{{ icon('phone') }}<i>Appeler</i></span>
+  </a></li>
+{% endfor %}
+</ul>
+{% endblock %}
