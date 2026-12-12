@@ -3,13 +3,14 @@ import io
 from datetime import datetime, time, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, Response, StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import services
 from ..db import get_db
-from ..models import Customer, Payment, ScanLog, Sticker, User, now
+from ..models import Batch, Customer, Payment, ScanLog, Sticker, User, now
+from ..sheet import DEFAULT_PER_PAGE, LAYOUTS, sticker_sheet
 from ..security import hash_password
 from ..web import redirect, render, require_admin
 
@@ -30,6 +31,7 @@ def dashboard(request: Request, user: User = Depends(require_admin),
         "scans24": scalar(select(func.count(ScanLog.id)).where(ScanLog.at >= n - timedelta(hours=24))),
         "revenue": scalar(select(func.sum(Payment.amount))),
         "today": scalar(select(func.count(Payment.id)).where(Payment.created_at >= today)),
+        "stock": scalar(select(func.count(Sticker.id)).where(Sticker.status == "stock")),
     }
     days = [today - timedelta(days=i) for i in range(13, -1, -1)]
     counts = {d.date(): 0 for d in days}
@@ -147,3 +149,94 @@ def export_scans(user: User = Depends(require_admin), db: Session = Depends(get_
     rows = [[l.at.isoformat(sep=" "), l.sticker.code, l.result]
             for l in db.scalars(select(ScanLog).order_by(ScanLog.id))]
     return _csv("scans.csv", ["date", "autocollant", "resultat"], rows)
+
+# --- lots d'autocollants vierges ---------------------------------------------
+def _batch(db: Session, bid: int) -> Batch:
+    b = db.get(Batch, bid)
+    if not b:
+        raise HTTPException(404, "Lot introuvable.")
+    return b
+def _team(db: Session) -> list[User]:
+    return list(db.scalars(select(User).where(User.active.is_(True)).order_by(User.name)))
+def _batch_rows(db: Session):
+    counts: dict[int, dict[str, int]] = {}
+    for bid, status, n in db.execute(select(Sticker.batch_id, Sticker.status, func.count(Sticker.id))
+                                     .where(Sticker.batch_id.is_not(None))
+                                     .group_by(Sticker.batch_id, Sticker.status)):
+        counts.setdefault(bid, {})[status] = n
+    batches = list(db.scalars(select(Batch).order_by(Batch.id.desc())))
+    return [(b, counts.get(b.id, {})) for b in batches]
+@router.get("/lots", response_class=HTMLResponse)
+def batches(request: Request, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    return render(request, "admin/batches.html", nav="batches", rows=_batch_rows(db), team=_team(db),
+                  errors=[], f={}, max_batch=services.MAX_BATCH)
+@router.post("/lots", response_class=HTMLResponse)
+async def create_batch(request: Request, user: User = Depends(require_admin),
+                       db: Session = Depends(get_db)):
+    form = await request.form()
+    label = str(form.get("label", "")).strip()[:80]
+    errors = []
+    try:
+        qty = int(str(form.get("quantity", "")).strip())
+    except ValueError:
+        qty = 0
+    if not 1 <= qty <= services.MAX_BATCH:
+        errors.append(f"La quantité doit être comprise entre 1 et {services.MAX_BATCH}.")
+    agent = None
+    if str(form.get("agent_id", "")).isdigit():
+        agent = db.get(User, int(str(form.get("agent_id"))))
+    if not agent or not agent.active:
+        errors.append("Choisissez l'agent qui recevra ce lot.")
+    if errors:
+        return render(request, "admin/batches.html", 422, nav="batches", rows=_batch_rows(db),
+                      team=_team(db), errors=errors, f={"label": label, "quantity": qty or "",
+                      "agent_id": agent.id if agent else ""}, max_batch=services.MAX_BATCH)
+    batch = services.create_batch(db, user, agent, qty, label)
+    return redirect(f"/admin/lots/{batch.id}")
+@router.get("/lots/{bid}", response_class=HTMLResponse)
+def batch_detail(bid: int, request: Request, user: User = Depends(require_admin),
+                 db: Session = Depends(get_db)):
+    b = _batch(db, bid)
+    counts: dict[str, int] = {}
+    for st in b.stickers:
+        counts[st.status] = counts.get(st.status, 0) + 1
+    names = {c.id: c.full_name for c in db.scalars(select(Customer).where(
+        Customer.id.in_([st.customer_id for st in b.stickers if st.customer_id])))} if b.stickers else {}
+    return render(request, "admin/batch.html", nav="batches", b=b, counts=counts, names=names,
+                  team=_team(db), layouts=sorted(LAYOUTS), default_per_page=DEFAULT_PER_PAGE)
+@router.get("/lots/{bid}/planche.pdf")
+def batch_sheet(bid: int, par_page: int = DEFAULT_PER_PAGE, seulement_stock: int = 1,
+                user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    b = _batch(db, bid)
+    items = [s for s in b.stickers if s.status == "stock" or not seulement_stock and s.status != "void"]
+    if not items:
+        raise HTTPException(400, "Aucun autocollant à imprimer dans ce lot.")
+    per_page = par_page if par_page in LAYOUTS else DEFAULT_PER_PAGE
+    pdf = sticker_sheet(items, per_page, title=f"{b.name} - autocollants QR VIIM")
+    return Response(pdf, media_type="application/pdf", headers={
+        "Content-Disposition": f'inline; filename="lot-{b.id:03d}.pdf"',
+        "Cache-Control": "no-store"})
+@router.post("/lots/{bid}/agent")
+async def batch_reassign(bid: int, request: Request, user: User = Depends(require_admin),
+                         db: Session = Depends(get_db)):
+    b = _batch(db, bid)
+    form = await request.form()
+    agent = db.get(User, int(str(form.get("agent_id")))) if str(form.get("agent_id", "")).isdigit() else None
+    if not agent or not agent.active:
+        raise HTTPException(400, "Choisissez un compte actif.")
+    b.agent_id = agent.id
+    db.commit()
+    return redirect(f"/admin/lots/{bid}")
+@router.post("/lots/{bid}/annuler-stock")
+async def batch_void_all(bid: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    services.void_stickers(db, _batch(db, bid).stickers)
+    return redirect(f"/admin/lots/{bid}")
+@router.post("/autocollants/{sid}/annuler")
+async def sticker_void(sid: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    st = db.get(Sticker, sid)
+    if not st:
+        raise HTTPException(404, "Autocollant introuvable.")
+    if st.status != "stock":
+        raise HTTPException(400, "Seul un autocollant en stock peut être annulé.")
+    services.void_stickers(db, [st])
+    return redirect(f"/admin/lots/{st.batch_id}")

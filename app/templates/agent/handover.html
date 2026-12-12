@@ -4,12 +4,15 @@
 {% block content %}
 {% set s = c.sticker %}
 <div class="page-head no-print">
-  <div><div class="stripe"></div><h1>QR code généré pour {{ c.full_name }}</h1><p>Imprimez l'autocollant, collez-le sur le casque devant le client, puis testez le scan.</p></div>
+  {% if s.batch_id %}<div><div class="stripe"></div><h1>Autocollant {{ s.code }} activé pour {{ c.full_name }}</h1><p>L'autocollant est déjà collé sur le casque. Imprimez le reçu, puis testez le scan.</p></div>
+  {% else %}<div><div class="stripe"></div><h1>QR code généré pour {{ c.full_name }}</h1><p>Imprimez l'autocollant, collez-le sur le casque devant le client, puis testez le scan.</p></div>{% endif %}
   <a class="btn" href="/agent/clients/{{ c.id }}">Voir la fiche</a>
 </div>
 {% if s.status != 'active' %}<div class="alert info no-print" style="margin-bottom:18px">{{ icon('alert') }}<div>Cet autocollant est <b>{{ 'désactivé' if s.status == 'disabled' else 'remplacé' }}</b> : son QR code n'affiche plus les contacts.</div></div>{% endif %}
 <div class="handover">
-  <div class="card sticker-block">
+  {% if s.batch_id %}<div class="card sticker-block no-print"><div class="card-head"><h2>1. Autocollant</h2></div>
+    <div class="empty">{{ icon('qr') }}<p><b>{{ s.code }}</b> est déjà imprimé et collé sur le casque : rien à imprimer.</p></div></div>
+  {% else %}<div class="card sticker-block">
     <div class="card-head no-print"><h2>1. Autocollant</h2><button class="btn primary" data-print="sticker">{{ icon('printer') }} Imprimer</button></div>
     <div class="preview"><div class="sticker">
       <div class="top">En cas d'accident</div>
@@ -18,6 +21,7 @@
     </div></div>
     <p class="muted small no-print" style="margin-top:14px">Imprimez à 100 % (sans mise à l'échelle). Le QR code fait environ 4 cm : à coller sur une surface plate, près de la visière.</p>
   </div>
+  {% endif %}
   <div class="card receipt-block">
     <div class="card-head no-print"><h2>2. Reçu avec code d'accès</h2>{% if code %}<button class="btn primary" data-print="receipt">{{ icon('printer') }} Imprimer</button>{% endif %}</div>
     {% if code %}

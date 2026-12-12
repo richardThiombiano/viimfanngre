@@ -78,13 +78,31 @@ class Contact(Base):
     phone: Mapped[str] = mapped_column(String(20))
 
 
+class Batch(Base):
+    """Lot d'autocollants vierges, confié à un agent de terrain."""
+    __tablename__ = "batches"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    label: Mapped[str] = mapped_column(String(80), default="")
+    agent_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    agent: Mapped["User"] = relationship(foreign_keys=[agent_id])
+    stickers: Mapped[list["Sticker"]] = relationship(back_populates="batch", order_by="Sticker.id")
+    @property
+    def name(self) -> str:
+        return f"Lot {self.id:03d}" + (f" · {self.label}" if self.label else "")
 class Sticker(Base):
     __tablename__ = "stickers"
     id: Mapped[int] = mapped_column(primary_key=True)
     token: Mapped[str] = mapped_column(String(32), unique=True, index=True)
-    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"), index=True)
-    status: Mapped[str] = mapped_column(String(10), default="active")  # active | disabled | replaced
+    # Vide tant que l'autocollant est « en stock » (imprimé, pas encore activé).
+    customer_id: Mapped[int | None] = mapped_column(ForeignKey("customers.id"), index=True, nullable=True)
+    # stock | active | disabled | replaced | void (annulé : perdu ou volé avant activation)
+    status: Mapped[str] = mapped_column(String(10), default="active")
+    batch_id: Mapped[int | None] = mapped_column(ForeignKey("batches.id"), index=True, nullable=True)
+    activated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    batch: Mapped["Batch | None"] = relationship(back_populates="stickers")
 
     @property
     def code(self) -> str:

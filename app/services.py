@@ -9,11 +9,11 @@ import qrcode
 import qrcode.image.svg
 from markupsafe import Markup
 from PIL import Image, ImageOps
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from . import config
-from .models import Contact, Customer, Payment, Sticker, User
+from .models import Batch, Contact, Customer, Payment, Sticker, User, now
 from .security import hash_code, new_access_code, new_token
 
 BLOOD_GROUPS = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]
@@ -192,8 +192,30 @@ def set_contacts(customer: Customer, contacts: list[dict]) -> None:
         customer.contacts.append(Contact(position=i, **c))
 
 
+class StickerTaken(Exception):
+    """L'autocollant n'est plus en stock (activé, annulé ou pris par un autre agent)."""
+MAX_BATCH = 500
+def can_activate(user: User, sticker: Sticker) -> bool:
+    return bool(sticker.status == "stock" and sticker.batch
+                and (user.is_admin or sticker.batch.agent_id == user.id))
+def create_batch(db: Session, admin: User, agent: User, quantity: int, label: str = "") -> Batch:
+    batch = Batch(agent_id=agent.id, created_by=admin.id, label=label[:80])
+    batch.stickers = [Sticker(token=new_token(), status="stock") for _ in range(quantity)]
+    db.add(batch)
+    db.commit()
+    return batch
+def void_stickers(db: Session, stickers: list[Sticker]) -> int:
+    """Annule les autocollants encore en stock (perdus ou volés). Les autres ne sont pas touchés."""
+    n = 0
+    for st in stickers:
+        if st.status == "stock":
+            st.status = "void"
+            n += 1
+    db.commit()
+    return n
 def register_customer(db: Session, agent: User, person: dict, contacts: list[dict],
-                      method: str, reference: str, provider: str = "") -> tuple[Customer, str]:
+                      method: str, reference: str, provider: str = "",
+                      stock: Sticker | None = None) -> tuple[Customer, str]:
     customer = Customer(first_name=person["first_name"], last_name=person["last_name"],
                         phone=person["phone"], birth_date=person["birth_date"],
                         id_number=person["id_number"], photo_path=person.get("photo_path", ""),
@@ -201,10 +223,21 @@ def register_customer(db: Session, agent: User, person: dict, contacts: list[dic
                         allergy=person["allergy"], created_by=agent.id)
     code = set_access_code(customer)
     set_contacts(customer, contacts)
-    customer.stickers.append(Sticker(token=new_token()))
+    if stock is None:
+        customer.stickers.append(Sticker(token=new_token()))
+    else:
+        # Réservation atomique : un seul agent peut activer cet autocollant.
+        claimed = db.execute(update(Sticker).where(Sticker.id == stock.id, Sticker.status == "stock")
+                             .values(status="active", activated_at=now()))
+        if claimed.rowcount != 1:
+            db.rollback()
+            raise StickerTaken()
     customer.payments.append(Payment(amount=config.PRICE_FCFA, method=method, provider=provider,
                                      reference=reference[:40], agent_id=agent.id))
     db.add(customer)
+    if stock is not None:
+        db.flush()
+        db.execute(update(Sticker).where(Sticker.id == stock.id).values(customer_id=customer.id))
     db.commit()
     return customer, code
 

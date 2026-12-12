@@ -1,0 +1,19 @@
+{% extends "app_base.html" %}
+{% from "_icons.html" import icon, badge %}
+{% block title %}Mon stock{% endblock %}
+{% block content %}
+<div class="page-head"><div><div class="stripe"></div><h1>Mon stock d'autocollants</h1><p>Sur le terrain, scannez l'autocollant avec l'appareil photo du téléphone : l'activation s'ouvre toute seule.</p></div></div>
+<div class="grid g3">
+  <div class="card stat"><div class="ico">{{ icon('qr') }}</div><div><b>{{ counts.get('stock', 0) }}</b><span>En stock</span></div></div>
+  <div class="card stat"><div class="ico yellow">{{ icon('shield') }}</div><div><b>{{ counts.get('active', 0) + counts.get('disabled', 0) + counts.get('replaced', 0) }}</b><span>Activés</span></div></div>
+  <div class="card stat"><div class="ico red">{{ icon('alert') }}</div><div><b>{{ counts.get('void', 0) }}</b><span>Annulés</span></div></div>
+</div>
+<div class="card">
+  <div class="card-head"><h2>À activer</h2>{% if counts.get('stock', 0) > items|length %}<span class="muted small">{{ items|length }} premiers sur {{ counts.get('stock', 0) }}</span>{% endif %}</div>
+  {% if items %}<div class="table-wrap"><table><tbody>
+  {% for st in items %}<tr><td class="mono">{{ st.code }}</td><td>{{ st.batch.name }}</td><td>{{ badge(st.status) }}</td>
+    <td style="text-align:right"><a class="btn sm primary" href="/agent/activer/{{ st.token }}">Activer</a></td></tr>{% endfor %}
+  </tbody></table></div>
+  {% else %}<div class="empty">{{ icon('qr') }}<p>Aucun autocollant en stock. Demandez un nouveau lot à l'administrateur.</p></div>{% endif %}
+</div>
+{% endblock %}

@@ -8,7 +8,7 @@
 </div>
 <div class="grid g4">
   <div class="card stat"><div class="ico">{{ icon('users') }}</div><div><b>{{ stats.customers }}</b><span>Clients enregistrés</span></div></div>
-  <div class="card stat"><div class="ico">{{ icon('shield') }}</div><div><b>{{ stats.active }}</b><span>Autocollants actifs</span></div></div>
+  <div class="card stat"><div class="ico">{{ icon('shield') }}</div><div><b>{{ stats.active }}</b><span>Autocollants actifs · {{ stats.stock }} en stock</span></div></div>
   <div class="card stat"><div class="ico red">{{ icon('eye') }}</div><div><b>{{ stats.scans }}</b><span>Scans ({{ stats.scans24 }} sur 24 h)</span></div></div>
   <div class="card stat"><div class="ico yellow">{{ icon('cash') }}</div><div><b>{{ '{:,}'.format(stats.revenue).replace(',', ' ') }}</b><span>FCFA encaissés</span></div></div>
 </div>

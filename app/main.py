@@ -9,7 +9,7 @@ from starlette.exceptions import HTTPException
 
 from . import config
 from .db import Base, SessionLocal, engine
-from .models import User
+from .models import Sticker, User
 from .routers import admin, agent, public
 from .security import hash_password
 from .web import NeedLogin, redirect, render
@@ -31,6 +31,7 @@ def migrate() -> None:
         "customers": {"birth_date": "DATE", "id_number": "VARCHAR(40) DEFAULT ''",
                       "photo_path": "VARCHAR(60) DEFAULT ''"},
         "payments": {"provider": "VARCHAR(20) DEFAULT ''"},
+        "stickers": {"batch_id": "INTEGER REFERENCES batches(id)", "activated_at": "TIMESTAMP"},
     }
     insp = inspect(engine)
     with engine.begin() as conn:
@@ -41,6 +42,28 @@ def migrate() -> None:
             for name, ddl in columns.items():
                 if name not in existing:
                     conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
+        _allow_blank_stickers(conn, insp)
+def _allow_blank_stickers(conn, insp) -> None:
+    """stickers.customer_id devient facultatif (autocollants en stock, sans client)."""
+    if not insp.has_table("stickers"):
+        return
+    cols = {c["name"]: c for c in insp.get_columns("stickers")}
+    if "customer_id" not in cols or cols["customer_id"]["nullable"]:
+        return
+    if conn.dialect.name != "sqlite":
+        conn.execute(text("ALTER TABLE stickers ALTER COLUMN customer_id DROP NOT NULL"))
+        return
+    # SQLite ne sait pas modifier une colonne : on reconstruit la table en gardant les données.
+    index_names = [ix["name"] for ix in insp.get_indexes("stickers") if ix["name"]]
+    conn.execute(text("PRAGMA legacy_alter_table=ON"))
+    conn.execute(text("ALTER TABLE stickers RENAME TO stickers_old"))
+    for name in index_names:
+        conn.execute(text(f'DROP INDEX IF EXISTS "{name}"'))
+    Sticker.__table__.create(conn)
+    keep = ", ".join(c for c in cols if c in Sticker.__table__.c)
+    conn.execute(text(f"INSERT INTO stickers ({keep}) SELECT {keep} FROM stickers_old"))
+    conn.execute(text("DROP TABLE stickers_old"))
+    conn.execute(text("PRAGMA legacy_alter_table=OFF"))
 
 
 @asynccontextmanager

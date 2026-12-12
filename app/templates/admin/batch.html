@@ -1,0 +1,49 @@
+{% extends "app_base.html" %}
+{% from "_icons.html" import icon, badge, csrf_field %}
+{% block title %}{{ b.name }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><div class="stripe"></div><h1>{{ b.name }}</h1><p>Confié à <b>{{ b.agent.name }}</b> · créé le {{ b.created_at|fdate }}</p></div>
+  <a class="btn" href="/admin/lots">{{ icon('left') }} Tous les lots</a></div>
+<div class="grid g4">
+  <div class="card stat"><div class="ico">{{ icon('qr') }}</div><div><b>{{ counts.get('stock', 0) }}</b><span>En stock</span></div></div>
+  <div class="card stat"><div class="ico yellow">{{ icon('shield') }}</div><div><b>{{ counts.get('active', 0) + counts.get('disabled', 0) + counts.get('replaced', 0) }}</b><span>Activés</span></div></div>
+  <div class="card stat"><div class="ico red">{{ icon('alert') }}</div><div><b>{{ counts.get('void', 0) }}</b><span>Annulés</span></div></div>
+  <div class="card stat"><div class="ico">{{ icon('chart') }}</div><div><b>{{ b.stickers|length }}</b><span>Total du lot</span></div></div>
+</div>
+<div class="grid g-main" style="margin-top:18px">
+  <div class="card" style="margin-top:0">
+    <div class="card-head"><h2>Planche à imprimer</h2></div>
+    {% if counts.get('stock', 0) %}
+    <form method="get" action="/admin/lots/{{ b.id }}/planche.pdf" target="_blank" class="row wrap" style="align-items:flex-end">
+      <div class="field"><label for="pp">Autocollants par page (A4)</label>
+        <select class="input" id="pp" name="par_page">{% for n in layouts %}<option value="{{ n }}" {{ 'selected' if n == default_per_page }}>{{ n }}</option>{% endfor %}</select></div>
+      <button class="btn primary">{{ icon('printer') }} Ouvrir le PDF ({{ counts.get('stock', 0) }} autocollants en stock)</button>
+    </form>
+    <p class="muted small" style="margin-top:10px">Imprimez à 100 % (sans mise à l'échelle). Les autocollants annulés ou déjà activés ne figurent pas sur la planche.</p>
+    {% else %}<div class="empty"><p>Plus aucun autocollant en stock dans ce lot.</p></div>{% endif %}
+  </div>
+  <div class="card" style="margin-top:0">
+    <div class="card-head"><h2>Gestion du lot</h2></div>
+    <form method="post" action="/admin/lots/{{ b.id }}/agent" class="stack">{{ csrf_field(csrf) }}
+      <div class="field"><label for="ag">Agent responsable</label><select class="input" id="ag" name="agent_id">
+        {% for u in team %}<option value="{{ u.id }}" {{ 'selected' if u.id == b.agent_id }}>{{ u.name }}</option>{% endfor %}</select></div>
+      <button class="btn">Changer d'agent</button></form>
+    {% if counts.get('stock', 0) %}
+    <form method="post" action="/admin/lots/{{ b.id }}/annuler-stock" style="margin-top:18px" data-confirm="Annuler tous les autocollants encore en stock de ce lot ? Ils ne pourront plus être activés.">{{ csrf_field(csrf) }}
+      <button class="btn danger">Annuler tout le stock restant</button></form>
+    {% endif %}
+  </div>
+</div>
+<div class="card">
+  <div class="card-head"><h2>Autocollants</h2></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Code</th><th>Statut</th><th>Client</th><th>Activé le</th><th></th></tr></thead>
+    <tbody>{% for st in b.stickers %}<tr>
+      <td class="mono">{{ st.code }}</td><td>{{ badge(st.status) }}</td>
+      <td>{% if st.customer_id %}<a href="/agent/clients/{{ st.customer_id }}">{{ names.get(st.customer_id, '—') }}</a>{% else %}<span class="muted">—</span>{% endif %}</td>
+      <td class="muted">{{ st.activated_at|fdate }}</td>
+      <td style="text-align:right">{% if st.status == 'stock' %}<form method="post" action="/admin/autocollants/{{ st.id }}/annuler" data-confirm="Annuler {{ st.code }} (perdu ou volé) ? Il ne pourra plus être activé.">{{ csrf_field(csrf) }}<button class="btn sm danger">Annuler</button></form>{% endif %}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+</div>
+{% endblock %}

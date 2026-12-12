@@ -1,10 +1,11 @@
 {% extends "app_base.html" %}
 {% from "_icons.html" import icon, csrf_field, silhouette %}
 {% from "_contacts.html" import contact_fields, errors_box %}
-{% block title %}Nouveau client{% endblock %}
+{% block title %}{{ 'Activer ' ~ stock.code if stock else 'Nouveau client' }}{% endblock %}
 {% block content %}
 <div class="page-head">
-  <div><div class="stripe"></div><h1>Nouveau client</h1><p>Enregistrez le client, ses contacts d'urgence et son paiement. Le QR code est généré à la fin.</p></div>
+  {% if stock %}<div><div class="stripe"></div><h1>Activer l'autocollant {{ stock.code }}</h1><p>Enregistrez le client, ses contacts d'urgence et son paiement. L'autocollant est déjà collé : il s'active à la fin.</p></div>
+  {% else %}<div><div class="stripe"></div><h1>Nouveau client</h1><p>Enregistrez le client, ses contacts d'urgence et son paiement. Le QR code est généré à la fin.</p></div>{% endif %}
 </div>
 <ol class="stepper" id="stepper">
   <li class="current">Le client</li><li>Contacts d'urgence</li><li>Vérification</li><li>Paiement</li>
@@ -52,7 +53,7 @@
   </section>
 
   <section class="card wizard-step">
-    <div class="card-head"><div><h2>Paiement</h2><p class="muted">Encaissez l'autocollant avant de générer le QR code.</p></div><div class="price">{{ PRICE|fcfa }}</div></div>
+    <div class="card-head"><div><h2>Paiement</h2><p class="muted">Encaissez l'autocollant avant de {{ 'l\'activer' if stock else 'générer le QR code' }}.</p></div><div class="price">{{ PRICE|fcfa }}</div></div>
     <div class="choices">
       <label class="choice"><input type="radio" name="method" value="especes" required {{ 'checked' if pay.method == 'especes' }}><span>{{ icon('cash') }} Espèces</span></label>
       <label class="choice"><input type="radio" name="method" value="mobile_money" {{ 'checked' if pay.method == 'mobile_money' }}><span>{{ icon('mobile') }} Mobile Money</span></label>
@@ -67,7 +68,7 @@
       </div>
       <div class="field" id="reference-box" style="margin-top:16px"><label for="reference">Référence de la transaction</label><input class="input" id="reference" name="reference" maxlength="40" value="{{ pay.reference or '' }}"><span class="hint">Recopiez l'identifiant du SMS de confirmation.</span></div>
     </div>
-    <div class="wizard-nav"><button type="button" class="btn lg" data-prev>{{ icon('left') }} Retour</button><button type="submit" class="btn primary lg" id="submit-btn">{{ icon('qr') }}<span>Générer le QR code</span></button></div>
+    <div class="wizard-nav"><button type="button" class="btn lg" data-prev>{{ icon('left') }} Retour</button><button type="submit" class="btn primary lg" id="submit-btn">{{ icon('qr') }}<span>{{ 'Activer l\'autocollant' if stock else 'Générer le QR code' }}</span></button></div>
   </section>
 </form>
 {% endblock %}

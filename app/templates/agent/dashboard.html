@@ -6,6 +6,7 @@
   <div><div class="stripe"></div><h1>Bonjour {{ user.name.split()[0] }}</h1><p>{{ user.point_of_sale or 'Votre activité de vente' }}</p></div>
   <a class="btn primary lg" href="/agent/clients/nouveau">{{ icon('user-plus') }} Nouveau client</a>
 </div>
+{% if in_stock %}<div class="alert info" style="margin-bottom:18px">{{ icon('qr') }}<div>Vous avez <b>{{ in_stock }}</b> autocollant{{ 's' if in_stock > 1 }} en stock à activer. Scannez-en un avec l'appareil photo du téléphone, ou <a href="/agent/stock">ouvrez votre stock</a>.</div></div>{% endif %}
 <div class="grid g3">
   <div class="card stat"><div class="ico">{{ icon('qr') }}</div><div><b>{{ today }}</b><span>Autocollants aujourd'hui</span></div></div>
   <div class="card stat"><div class="ico yellow">{{ icon('chart') }}</div><div><b>{{ month }}</b><span>Ce mois-ci</span></div></div>

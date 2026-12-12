@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from .. import services
 from ..db import get_db
-from ..models import Customer, Payment, ScanLog, User, now
+from ..models import Customer, Payment, ScanLog, Sticker, User, now
 from ..security import make_cookie, read_cookie
 from ..web import FLASH_COOKIE, redirect, render, require_admin, require_agent
 
@@ -37,8 +37,10 @@ def dashboard(request: Request, user: User = Depends(require_agent),
     total = db.scalar(select(func.count(Payment.id)).where(Payment.agent_id == user.id)) or 0
     recent = list(db.scalars(select(Customer).where(Customer.created_by == user.id)
                              .order_by(Customer.id.desc()).limit(6)))
+    in_stock = db.scalar(select(func.count(Sticker.id)).where(
+        Sticker.status == "stock", Sticker.batch.has(agent_id=user.id))) or 0
     return render(request, "agent/dashboard.html", nav="home", today=count(today),
-                  month=count(month), total=total, recent=recent)
+                  month=count(month), total=total, recent=recent, in_stock=in_stock)
 
 
 @router.get("/clients", response_class=HTMLResponse)
@@ -50,12 +52,10 @@ def clients(request: Request, q: str = "", user: User = Depends(require_agent),
 
 @router.get("/clients/nouveau", response_class=HTMLResponse)
 def new_client(request: Request, user: User = Depends(require_agent)):
-    return render(request, "agent/new.html", nav="new", errors=[], f={}, contacts=[], pay={})
+    return render(request, "agent/new.html", nav="new", errors=[], f={}, contacts=[], pay={}, stock=None)
 
 
-@router.post("/clients/nouveau", response_class=HTMLResponse)
-async def create_client(request: Request, user: User = Depends(require_agent),
-                        db: Session = Depends(get_db)):
+async def _register(request: Request, user: User, db: Session, stock: Sticker | None):
     form = await request.form()
     errors: list[str] = []
     person = services.clean_person(form, errors)
@@ -75,17 +75,60 @@ async def create_client(request: Request, user: User = Depends(require_agent),
         errors.append("Le consentement du client est nécessaire pour continuer.")
     if person.get("phone") and db.scalar(select(Customer).where(Customer.phone == person["phone"])):
         errors.append("Ce numéro est déjà enregistré. Ouvrez la fiche du client existante.")
+    if not errors and stock is not None and not services.can_activate(user, stock):
+        errors.append("Cet autocollant n'est plus disponible : il a déjà été activé ou annulé.")
     if errors:
-        return render(request, "agent/new.html", 422, nav="new", errors=errors, f=person,
-                      contacts=contacts, pay={"method": method, "provider": provider, "reference": reference})
+        return render(request, "agent/new.html", 422, nav="stock" if stock else "new", errors=errors,
+                      f=person, contacts=contacts, stock=stock,
+                      pay={"method": method, "provider": provider, "reference": reference})
     if photo:
         person["photo_path"] = services.save_photo(photo)
-    customer, code = services.register_customer(db, user, person, contacts, method, reference, provider)
+    try:
+        customer, code = services.register_customer(db, user, person, contacts, method, reference,
+                                                    provider, stock=stock)
+    except services.StickerTaken:
+        services.delete_photo(person.get("photo_path", ""))
+        return render(request, "agent/new.html", 409, nav="stock", stock=stock, f=person,
+                      contacts=contacts, pay={"method": method, "provider": provider, "reference": reference},
+                      errors=["Cet autocollant vient d'être activé par quelqu'un d'autre."])
     resp = redirect(f"/agent/clients/{customer.id}/remise")
     _flash_code(resp, customer.id, code)
     return resp
-
-
+@router.post("/clients/nouveau", response_class=HTMLResponse)
+async def create_client(request: Request, user: User = Depends(require_agent),
+                        db: Session = Depends(get_db)):
+    return await _register(request, user, db, None)
+# --- autocollants en stock : activation sur le terrain -------------------------
+def _stock_sticker(db: Session, token: str) -> Sticker:
+    st = db.scalar(select(Sticker).where(Sticker.token == token[:40]))
+    if not st:
+        raise HTTPException(404, "Autocollant introuvable.")
+    return st
+def _check_activation(user: User, st: Sticker) -> None:
+    if st.status != "stock":
+        raise HTTPException(400, "Cet autocollant est déjà activé ou a été annulé.")
+    if not services.can_activate(user, st):
+        raise HTTPException(403, "Cet autocollant est confié à un autre agent.")
+@router.get("/stock", response_class=HTMLResponse)
+def stock(request: Request, user: User = Depends(require_agent), db: Session = Depends(get_db)):
+    mine = Sticker.batch.has(agent_id=user.id)
+    counts = dict(db.execute(select(Sticker.status, func.count(Sticker.id)).where(mine)
+                             .group_by(Sticker.status)).all())
+    items = list(db.scalars(select(Sticker).where(mine, Sticker.status == "stock")
+                            .order_by(Sticker.id).limit(100)))
+    return render(request, "agent/stock.html", nav="stock", counts=counts, items=items)
+@router.get("/activer/{token}", response_class=HTMLResponse)
+def activate_page(token: str, request: Request, user: User = Depends(require_agent),
+                  db: Session = Depends(get_db)):
+    st = _stock_sticker(db, token)
+    _check_activation(user, st)
+    return render(request, "agent/new.html", nav="stock", errors=[], f={}, contacts=[], pay={}, stock=st)
+@router.post("/activer/{token}", response_class=HTMLResponse)
+async def activate(token: str, request: Request, user: User = Depends(require_agent),
+                   db: Session = Depends(get_db)):
+    st = _stock_sticker(db, token)
+    _check_activation(user, st)
+    return await _register(request, user, db, st)
 @router.get("/clients/{cid}", response_class=HTMLResponse)
 def detail(cid: int, request: Request, user: User = Depends(require_agent),
            db: Session = Depends(get_db)):

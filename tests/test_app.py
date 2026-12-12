@@ -253,3 +253,103 @@ def test_migration_adds_columns_to_old_database():
     finally:
         main.engine = old
     assert {"birth_date", "id_number", "photo_path"} <= cols
+def _make_agent(admin, name, email):
+    tok = csrf_of(admin.get("/admin/agents").text)
+    admin.post("/admin/agents", data={"csrf": tok, "name": name, "email": email,
+                                      "password": "unmotdepasse1", "point_of_sale": "Terrain", "role": "agent"})
+    c = TestClient(app, follow_redirects=False)
+    assert login(c, email, "unmotdepasse1").status_code == 303
+    from app.db import SessionLocal
+    from app.models import User
+    from sqlalchemy import select
+    with SessionLocal() as db:
+        return c, db.scalar(select(User.id).where(User.email == email))
+def _activation_data(c, url, phone):
+    tok = csrf_of(c.get(url).text)
+    return {"csrf": tok, "first_name": "Issa", "last_name": "Sawadogo", "phone": phone,
+            "birth_date": "1990-05-14", "contact_name": ["Aminata"], "contact_relation": ["Épouse"],
+            "contact_phone": ["71 00 00 01"], "consent": "on", "method": "especes"}
+def test_blank_stickers_batch_activation_and_void(client):
+    from app.db import SessionLocal
+    from app.models import Sticker
+    from sqlalchemy import select
+    login(client)
+    awa, awa_id = _make_agent(client, "Awa Test", "awa-lot@test.bf")
+    moussa, _ = _make_agent(client, "Moussa Test", "moussa-lot@test.bf")
+    tok = csrf_of(client.get("/admin/lots").text)
+    # validation + agent obligatoire
+    assert client.post("/admin/lots", data={"csrf": tok, "quantity": "0", "agent_id": ""}).status_code == 422
+    r = client.post("/admin/lots", data={"csrf": tok, "quantity": "5", "agent_id": str(awa_id), "label": "Marché"})
+    assert r.status_code == 303
+    lot_url = r.headers["location"]
+    page = client.get(lot_url).text
+    assert "Marché" in page and page.count("VF-") >= 5
+    # planche PDF : n par page
+    for n in (6, 24):
+        pdf = client.get(f"{lot_url}/planche.pdf?par_page={n}")
+        assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
+    assert not any(client.get(f"{lot_url}/planche.pdf?par_page=999").status_code != 200 for _ in [0])
+    with SessionLocal() as db:
+        toks = [s.token for s in db.scalars(select(Sticker).where(Sticker.batch_id == int(lot_url.rsplit('/', 1)[1])))]
+        ids = [s.id for s in db.scalars(select(Sticker).where(Sticker.token.in_(toks)).order_by(Sticker.id))]
+    # scan public : page vierge, aucune information
+    anon = TestClient(app, follow_redirects=False)
+    blank = anon.get(f"/s/{toks[0]}")
+    assert blank.status_code == 200 and "non activé" in blank.text and "Issa" not in blank.text
+    assert anon.get(f"/s/{toks[0]}/photo").status_code == 404
+    assert anon.get(f"/agent/activer/{toks[0]}").status_code == 303  # connexion requise
+    # l'agent du lot scanne : redirigé vers l'activation ; un autre agent est refusé
+    assert awa.get(f"/s/{toks[0]}").headers["location"] == f"/agent/activer/{toks[0]}"
+    assert moussa.get(f"/agent/activer/{toks[0]}").status_code == 403
+    assert "Mon stock" in awa.get("/agent/stock").text and "VF-" in awa.get("/agent/stock").text
+    # activation
+    url = f"/agent/activer/{toks[0]}"
+    r = awa.post(url, data=_activation_data(awa, url, "70 55 00 01"))
+    assert r.status_code == 303 and r.headers["location"].endswith("/remise")
+    assert "Autocollant" in awa.get(r.headers["location"]).text
+    scan = anon.get(f"/s/{toks[0]}")
+    assert "Issa Sawadogo" in scan.text and "Aminata" in scan.text
+    # déjà activé : plus activable
+    assert awa.get(url).status_code == 400
+    # annulation d'un autocollant en stock, puis du reste du lot
+    tok = csrf_of(client.get(lot_url).text)
+    assert client.post(f"/admin/autocollants/{ids[1]}/annuler", data={"csrf": tok}).status_code == 303
+    assert "inactif" in anon.get(f"/s/{toks[1]}").text.lower() or "désactivé" in anon.get(f"/s/{toks[1]}").text
+    assert awa.get(f"/agent/activer/{toks[1]}").status_code == 400
+    assert client.post(f"/admin/autocollants/{ids[0]}/annuler", data={"csrf": tok}).status_code == 400
+    assert client.post(f"{lot_url}/annuler-stock", data={"csrf": tok}).status_code == 303
+    with SessionLocal() as db:
+        st = {s.id: s.status for s in db.scalars(select(Sticker).where(Sticker.id.in_(ids)))}
+    assert st[ids[0]] == "active" and all(st[i] == "void" for i in ids[1:])
+    assert client.get(f"{lot_url}/planche.pdf").status_code == 400  # plus rien en stock
+    # un agent ne peut pas gérer les lots
+    assert awa.get("/admin/lots").status_code == 403
+def test_migration_makes_sticker_customer_optional():
+    import sqlite3
+    from sqlalchemy import create_engine, inspect
+    path = f"{_tmp}/old2.db"
+    con = sqlite3.connect(path)
+    con.executescript("""
+      create table customers (id integer primary key);
+      create table stickers (id integer primary key, token varchar(32) not null, customer_id integer not null
+        references customers(id), status varchar(10), created_at datetime);
+      create unique index ix_stickers_token on stickers (token);
+      create index ix_stickers_customer_id on stickers (customer_id);
+      create table scan_logs (id integer primary key, sticker_id integer references stickers(id));
+      insert into customers values (1); insert into stickers values (7, 'tok', 1, 'active', '2025-01-01 10:00:00');
+      insert into scan_logs values (1, 7);""")
+    con.commit(); con.close()
+    from app import main
+    old = main.engine
+    main.engine = create_engine(f"sqlite:///{path}")
+    try:
+        main.migrate()
+        cols = {c["name"]: c for c in inspect(main.engine).get_columns("stickers")}
+        with main.engine.connect() as conn:
+            from sqlalchemy import text
+            row = conn.execute(text("select id, token, customer_id, status from stickers")).one()
+            conn.execute(text("insert into stickers (id, token, status, created_at) values (8, 't2', 'stock', '2025-01-01')"))
+    finally:
+        main.engine = old
+    assert cols["customer_id"]["nullable"] and {"batch_id", "activated_at"} <= set(cols)
+    assert tuple(row) == (7, "tok", 1, "active")

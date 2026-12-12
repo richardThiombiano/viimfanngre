@@ -1,0 +1,31 @@
+{% extends "app_base.html" %}
+{% from "_icons.html" import icon, csrf_field %}
+{% from "_contacts.html" import errors_box %}
+{% block title %}Lots d'autocollants{% endblock %}
+{% block content %}
+<div class="page-head"><div><div class="stripe"></div><h1>Lots d'autocollants</h1><p>Générez des autocollants vierges, imprimez-les, puis confiez chaque lot à un agent de terrain qui les activera chez les clients.</p></div></div>
+{{ errors_box(errors) }}
+<div class="grid g-main" style="margin-top:{{ 18 if errors else 0 }}px">
+  <div class="card" style="margin-top:0">
+    {% if rows %}<div class="table-wrap"><table>
+      <thead><tr><th>Lot</th><th>Agent</th><th>Créé le</th><th>En stock</th><th>Activés</th><th>Annulés</th><th></th></tr></thead>
+      <tbody>{% for b, n in rows %}<tr>
+        <td><b>{{ b.name }}</b></td><td>{{ b.agent.name }}</td><td class="muted">{{ b.created_at|fdate }}</td>
+        <td>{{ n.get('stock', 0) }}</td><td>{{ n.get('active', 0) + n.get('disabled', 0) + n.get('replaced', 0) }}</td><td>{{ n.get('void', 0) }}</td>
+        <td style="text-align:right"><a class="btn sm" href="/admin/lots/{{ b.id }}">Ouvrir</a></td></tr>{% endfor %}</tbody>
+    </table></div>
+    {% else %}<div class="empty">{{ icon('qr') }}<p>Aucun lot pour le moment. Créez-en un pour imprimer vos premiers autocollants.</p></div>{% endif %}
+  </div>
+  <div class="card" style="margin-top:0">
+    <div class="card-head"><h2>Nouveau lot</h2></div>
+    <form method="post" class="stack" autocomplete="off">{{ csrf_field(csrf) }}
+      <div class="field"><label for="agent_id">Agent destinataire</label>
+        <select class="input" id="agent_id" name="agent_id" required><option value="">Choisir…</option>
+          {% for u in team %}<option value="{{ u.id }}" {{ 'selected' if f.agent_id == u.id }}>{{ u.name }}{{ ' · ' ~ u.point_of_sale if u.point_of_sale }}</option>{% endfor %}</select></div>
+      <div class="field"><label for="quantity">Nombre d'autocollants</label><input class="input" id="quantity" name="quantity" type="number" min="1" max="{{ max_batch }}" required value="{{ f.quantity or '' }}"><span class="hint">{{ max_batch }} au maximum par lot.</span></div>
+      <div class="field"><label for="label">Repère <span class="opt">(facultatif)</span></label><input class="input" id="label" name="label" maxlength="80" placeholder="Ex. Tournée marché" value="{{ f.label or '' }}"></div>
+      <button class="btn primary">{{ icon('plus') }} Générer le lot</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

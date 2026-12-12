@@ -5,10 +5,10 @@ from fastapi.responses import FileResponse, HTMLResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import services
+from .. import config, services
 from ..db import get_db
 from ..models import Customer, ScanLog, Sticker, User
-from ..security import hash_code, normalize_code, record_fail, too_many, verify_password
+from ..security import hash_code, normalize_code, read_cookie, record_fail, too_many, verify_password
 from ..web import (CLIENT_COOKIE, SESSION_COOKIE, client_ip, new_session, redirect, render,
                    require_client, set_session)
 
@@ -68,6 +68,13 @@ def scan(token: str, request: Request, db: Session = Depends(get_db)):
     headers = {"Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow"}
     if not sticker:
         resp = render(request, "public/scan_unknown.html", 404)
+    elif sticker.status == "stock":
+        # Autocollant vierge : aucune information. Un agent connecté passe directement à l'activation.
+        sess = read_cookie(request.cookies.get(SESSION_COOKIE), config.SESSION_MAX_AGE)
+        agent = db.get(User, sess["uid"]) if sess and "uid" in sess else None
+        if agent and agent.active:
+            return redirect(f"/agent/activer/{sticker.token}")
+        resp = render(request, "public/scan_blank.html", token=sticker.token)
     elif sticker.status != "active":
         db.add(ScanLog(sticker_id=sticker.id, result="inactive"))
         db.commit()
