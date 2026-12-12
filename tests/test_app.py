@@ -307,6 +307,8 @@ def test_blank_stickers_batch_activation_and_void(client):
     r = awa.post(url, data=_activation_data(awa, url, "70 55 00 01"))
     assert r.status_code == 303 and r.headers["location"].endswith("/remise")
     assert "Autocollant" in awa.get(r.headers["location"]).text
+    stock_page = awa.get("/agent/stock").text
+    assert "Activés" in stock_page and "Issa Sawadogo" in stock_page and "Mon stock" in stock_page
     scan = anon.get(f"/s/{toks[0]}")
     assert "Issa Sawadogo" in scan.text and "Aminata" in scan.text
     # déjà activé : plus activable

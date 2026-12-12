@@ -200,10 +200,12 @@ def batch_detail(bid: int, request: Request, user: User = Depends(require_admin)
     counts: dict[str, int] = {}
     for st in b.stickers:
         counts[st.status] = counts.get(st.status, 0) + 1
-    names = {c.id: c.full_name for c in db.scalars(select(Customer).where(
-        Customer.id.in_([st.customer_id for st in b.stickers if st.customer_id])))} if b.stickers else {}
+    ids = [st.customer_id for st in b.stickers if st.customer_id]
+    people = {c.id: c for c in db.scalars(select(Customer).where(Customer.id.in_(ids)))} if ids else {}
+    names = {i: c.full_name for i, c in people.items()}
+    activated_by = {i: (c.agent.name if c.agent else "—") for i, c in people.items()}
     return render(request, "admin/batch.html", nav="batches", b=b, counts=counts, names=names,
-                  team=_team(db), layouts=sorted(LAYOUTS), default_per_page=DEFAULT_PER_PAGE)
+                  activated_by=activated_by, team=_team(db), layouts=sorted(LAYOUTS), default_per_page=DEFAULT_PER_PAGE)
 @router.get("/lots/{bid}/planche.pdf")
 def batch_sheet(bid: int, par_page: int = DEFAULT_PER_PAGE, seulement_stock: int = 1,
                 user: User = Depends(require_admin), db: Session = Depends(get_db)):

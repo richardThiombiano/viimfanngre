@@ -10,10 +10,21 @@
 </div>
 <div class="card">
   <div class="card-head"><h2>À activer</h2>{% if counts.get('stock', 0) > items|length %}<span class="muted small">{{ items|length }} premiers sur {{ counts.get('stock', 0) }}</span>{% endif %}</div>
-  {% if items %}<div class="table-wrap"><table><tbody>
-  {% for st in items %}<tr><td class="mono">{{ st.code }}</td><td>{{ st.batch.name }}</td><td>{{ badge(st.status) }}</td>
+  {% if items %}<div class="table-wrap"><table>
+  <thead><tr><th>Code</th><th>Lot</th><th>Agent</th><th>Lot créé le</th><th>Statut</th><th></th></tr></thead><tbody>
+  {% for st in items %}<tr><td class="mono">{{ st.code }}</td><td>{{ st.batch.name }}</td><td>{{ st.batch.agent.name }}</td><td class="muted">{{ st.batch.created_at|fdate }}</td><td>{{ badge(st.status) }}</td>
     <td style="text-align:right"><a class="btn sm primary" href="/agent/activer/{{ st.token }}">Activer</a></td></tr>{% endfor %}
   </tbody></table></div>
   {% else %}<div class="empty">{{ icon('qr') }}<p>Aucun autocollant en stock. Demandez un nouveau lot à l'administrateur.</p></div>{% endif %}
 </div>
+{% if done %}
+<div class="card">
+  <div class="card-head"><h2>Activés</h2></div>
+  <div class="table-wrap"><table>
+  <thead><tr><th>Code</th><th>Lot</th><th>Client</th><th>Activé le</th><th>Statut</th></tr></thead><tbody>
+  {% for st, c in done %}<tr><td class="mono">{{ st.code }}</td><td>{{ st.batch.name }}</td>
+    <td><a href="/agent/clients/{{ c.id }}">{{ c.full_name }}</a></td><td class="muted">{{ st.activated_at|fdate }}</td><td>{{ badge(st.status) }}</td></tr>{% endfor %}
+  </tbody></table></div>
+</div>
+{% endif %}
 {% endblock %}

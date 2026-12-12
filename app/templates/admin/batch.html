@@ -37,10 +37,11 @@
 <div class="card">
   <div class="card-head"><h2>Autocollants</h2></div>
   <div class="table-wrap"><table>
-    <thead><tr><th>Code</th><th>Statut</th><th>Client</th><th>Activé le</th><th></th></tr></thead>
+    <thead><tr><th>Code</th><th>Statut</th><th>Client</th><th>Activé par</th><th>Activé le</th><th></th></tr></thead>
     <tbody>{% for st in b.stickers %}<tr>
       <td class="mono">{{ st.code }}</td><td>{{ badge(st.status) }}</td>
       <td>{% if st.customer_id %}<a href="/agent/clients/{{ st.customer_id }}">{{ names.get(st.customer_id, '—') }}</a>{% else %}<span class="muted">—</span>{% endif %}</td>
+      <td>{% if st.customer_id %}{{ activated_by.get(st.customer_id, '—') }}{% else %}<span class="muted">—</span>{% endif %}</td>
       <td class="muted">{{ st.activated_at|fdate }}</td>
       <td style="text-align:right">{% if st.status == 'stock' %}<form method="post" action="/admin/autocollants/{{ st.id }}/annuler" data-confirm="Annuler {{ st.code }} (perdu ou volé) ? Il ne pourra plus être activé.">{{ csrf_field(csrf) }}<button class="btn sm danger">Annuler</button></form>{% endif %}</td>
     </tr>{% endfor %}</tbody>

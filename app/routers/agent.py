@@ -116,7 +116,10 @@ def stock(request: Request, user: User = Depends(require_agent), db: Session = D
                              .group_by(Sticker.status)).all())
     items = list(db.scalars(select(Sticker).where(mine, Sticker.status == "stock")
                             .order_by(Sticker.id).limit(100)))
-    return render(request, "agent/stock.html", nav="stock", counts=counts, items=items)
+    done = db.execute(select(Sticker, Customer).join(Customer, Customer.id == Sticker.customer_id)
+                      .where(mine, Sticker.activated_at.is_not(None))
+                      .order_by(Sticker.activated_at.desc()).limit(50)).all()
+    return render(request, "agent/stock.html", nav="stock", counts=counts, items=items, done=done)
 @router.get("/activer/{token}", response_class=HTMLResponse)
 def activate_page(token: str, request: Request, user: User = Depends(require_agent),
                   db: Session = Depends(get_db)):
