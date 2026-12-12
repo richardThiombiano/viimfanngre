@@ -177,6 +177,28 @@ def clean_contacts(form, errors: list[str], own_phone: str = "") -> list[dict]:
     return out
 
 
+async def parse_registration(form, db: Session) -> dict:
+    """Valide un enregistrement client complet (site et application mobile). Renvoie les données et les erreurs."""
+    errors: list[str] = []
+    person = clean_person(form, errors)
+    photo = await read_photo(form, errors)
+    contacts = clean_contacts(form, errors, own_phone=person.get("phone", ""))
+    method = str(form.get("method", ""))
+    reference = str(form.get("reference", "")).strip()
+    if method not in PAYMENT_METHODS:
+        errors.append("Choisissez le mode de paiement.")
+    provider = str(form.get("provider", "")) if method == "mobile_money" else ""
+    if method == "mobile_money":
+        if provider not in PAYMENT_PROVIDERS:
+            errors.append("Choisissez l'opérateur Mobile Money.")
+        if not reference:
+            errors.append("Saisissez la référence de la transaction Mobile Money.")
+    if not form.get("consent"):
+        errors.append("Le consentement du client est nécessaire pour continuer.")
+    if person.get("phone") and db.scalar(select(Customer).where(Customer.phone == person["phone"])):
+        errors.append("Ce numéro est déjà enregistré. Ouvrez la fiche du client existante.")
+    return {"errors": errors, "person": person, "photo": photo, "contacts": contacts,
+            "method": method, "reference": reference, "provider": provider}
 # --- opérations -------------------------------------------------------------
 def set_access_code(customer: Customer) -> str:
     from secrets import token_hex

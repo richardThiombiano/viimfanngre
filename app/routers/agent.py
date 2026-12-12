@@ -57,24 +57,9 @@ def new_client(request: Request, user: User = Depends(require_agent)):
 
 async def _register(request: Request, user: User, db: Session, stock: Sticker | None):
     form = await request.form()
-    errors: list[str] = []
-    person = services.clean_person(form, errors)
-    photo = await services.read_photo(form, errors)
-    contacts = services.clean_contacts(form, errors, own_phone=person.get("phone", ""))
-    method = str(form.get("method", ""))
-    reference = str(form.get("reference", "")).strip()
-    if method not in services.PAYMENT_METHODS:
-        errors.append("Choisissez le mode de paiement.")
-    provider = str(form.get("provider", "")) if method == "mobile_money" else ""
-    if method == "mobile_money":
-        if provider not in services.PAYMENT_PROVIDERS:
-            errors.append("Choisissez l'opérateur Mobile Money.")
-        if not reference:
-            errors.append("Saisissez la référence de la transaction Mobile Money.")
-    if not form.get("consent"):
-        errors.append("Le consentement du client est nécessaire pour continuer.")
-    if person.get("phone") and db.scalar(select(Customer).where(Customer.phone == person["phone"])):
-        errors.append("Ce numéro est déjà enregistré. Ouvrez la fiche du client existante.")
+    reg = await services.parse_registration(form, db)
+    errors, person, photo, contacts = reg["errors"], reg["person"], reg["photo"], reg["contacts"]
+    method, reference, provider = reg["method"], reg["reference"], reg["provider"]
     if not errors and stock is not None and not services.can_activate(user, stock):
         errors.append("Cet autocollant n'est plus disponible : il a déjà été activé ou annulé.")
     if errors:

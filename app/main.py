@@ -2,7 +2,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import inspect, select, text
 from starlette.exceptions import HTTPException
@@ -10,7 +10,7 @@ from starlette.exceptions import HTTPException
 from . import config
 from .db import Base, SessionLocal, engine
 from .models import Sticker, User
-from .routers import admin, agent, public
+from .routers import admin, agent, api, public
 from .security import hash_password
 from .web import NeedLogin, redirect, render
 
@@ -80,6 +80,7 @@ app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), na
 app.include_router(public.router)
 app.include_router(agent.router)
 app.include_router(admin.router)
+app.include_router(api.router)
 
 
 @app.middleware("http")
@@ -104,6 +105,9 @@ async def need_login(request: Request, exc: NeedLogin):
 
 @app.exception_handler(HTTPException)
 async def http_error(request: Request, exc: HTTPException):
+    if request.url.path.startswith("/api/"):
+        return JSONResponse({"error": exc.detail}, status_code=exc.status_code,
+                            headers={"Cache-Control": "no-store"})
     if exc.status_code in (400, 403, 404):
         return render(request, "public/error.html", exc.status_code, message=exc.detail)
     return HTMLResponse(str(exc.detail), status_code=exc.status_code)

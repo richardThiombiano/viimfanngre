@@ -355,3 +355,48 @@ def test_migration_makes_sticker_customer_optional():
         main.engine = old
     assert cols["customer_id"]["nullable"] and {"batch_id", "activated_at"} <= set(cols)
     assert tuple(row) == (7, "tok", 1, "active")
+def test_mobile_api_agents_only_activation(client):
+    from app.db import SessionLocal
+    from app.models import Sticker, User
+    from sqlalchemy import select
+    login(client)
+    awa, awa_id = _make_agent(client, "Awa Mobile", "awa-mob@test.bf")
+    _make_agent(client, "Moussa Mobile", "moussa-mob@test.bf")
+    tok = csrf_of(client.get("/admin/lots").text)
+    lot = client.post("/admin/lots", data={"csrf": tok, "quantity": "2", "agent_id": str(awa_id)}).headers["location"]
+    with SessionLocal() as db:
+        toks = [s.token for s in db.scalars(select(Sticker).where(Sticker.batch_id == int(lot.rsplit('/', 1)[1])))]
+    api = TestClient(app, follow_redirects=False)
+    # connexion : réservée aux agents
+    assert api.post("/api/agent/login", json={"email": "admin@test.bf", "password": "motdepasse-admin-1"}).status_code == 403
+    assert api.post("/api/agent/login", json={"email": "awa-mob@test.bf", "password": "faux"}).status_code == 401
+    r = api.post("/api/agent/login", json={"email": "awa-mob@test.bf", "password": "unmotdepasse1"})
+    assert r.status_code == 200 and r.json()["user"]["name"] == "Awa Mobile"
+    h = {"Authorization": "Bearer " + r.json()["token"]}
+    assert api.get("/api/agent/me").status_code == 401
+    assert api.get("/api/agent/me", headers={"Authorization": "Bearer nimporte"}).status_code == 401
+    assert api.get("/api/agent/options", headers=h).json()["price"] == 2000
+    # le jeton d'un agent n'ouvre ni le site ni l'administration
+    assert api.get("/admin/lots", headers=h).status_code == 303
+    # un autre agent ne peut pas activer
+    other = api.post("/api/agent/login", json={"email": "moussa-mob@test.bf", "password": "unmotdepasse1"}).json()["token"]
+    ho = {"Authorization": "Bearer " + other}
+    scan = f"https://qrapp.marikxgroup.com/s/{toks[0]}"
+    assert api.get("/api/agent/stickers/lookup", params={"scan": scan}, headers=h).json()["state"] == "activable"
+    assert api.get("/api/agent/stickers/lookup", params={"scan": scan}, headers=ho).json()["state"] == "autre_agent"
+    assert api.get("/api/agent/stickers/lookup", params={"scan": "https://x/s/inconnuinconnu12"}, headers=h).json()["state"] == "inconnu"
+    data = {"first_name": "Issa", "last_name": "Sawadogo", "phone": "70 66 00 01", "birth_date": "1990-05-14",
+            "contact_name": ["Aminata"], "contact_relation": ["Épouse"], "contact_phone": ["71 00 00 01"],
+            "consent": "on", "method": "especes"}
+    assert api.post(f"/api/agent/stickers/{toks[0]}/activate", data=data, headers=ho).status_code == 409
+    assert api.post(f"/api/agent/stickers/{toks[0]}/activate", data={**data, "consent": ""}, headers=h).status_code == 422
+    files = {"photo": ("p.png", png_bytes(), "image/png")}
+    r = api.post(f"/api/agent/stickers/{toks[0]}/activate", data=data, files=files, headers=h)
+    assert r.status_code == 201 and re.fullmatch(r"[A-Z2-9]{4}-[A-Z2-9]{4}", r.json()["access_code"])
+    assert "Issa Sawadogo" in TestClient(app).get(f"/s/{toks[0]}").text
+    assert api.post(f"/api/agent/stickers/{toks[0]}/activate", data={**data, "phone": "70 66 00 02"}, headers=h).status_code == 409
+    assert api.get("/api/agent/stickers/lookup", params={"scan": scan}, headers=h).json()["state"] == "deja_active"
+    # compte désactivé : le jeton cesse de fonctionner aussitôt
+    tok = csrf_of(client.get("/admin/agents").text)
+    client.post(f"/admin/agents/{awa_id}/statut", data={"csrf": tok})
+    assert api.get("/api/agent/me", headers=h).status_code == 401
