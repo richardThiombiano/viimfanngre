@@ -19,7 +19,7 @@
     <nav class="nav">
       <a class="cta" href="/agent/clients/nouveau">{{ icon('user-plus') }} Nouveau client</a>
       <a href="/agent" class="{{ 'active' if nav == 'home' }}">{{ icon('home') }} Mon activité</a>
-      <a href="/agent/stock" class="{{ 'active' if nav == 'stock' }}">{{ icon('qr') }} Mon stock</a>
+      <a href="/agent/stock" class="{{ 'active' if nav == 'stock' }}">{{ icon('qr') }} {{ 'Stock global' if user.is_admin else 'Mon stock' }}</a>
       <a href="/agent/clients" class="{{ 'active' if nav == 'clients' }}">{{ icon('users') }} Clients</a>
       {% if user.is_admin %}
       <div class="nav-label">Administration</div>

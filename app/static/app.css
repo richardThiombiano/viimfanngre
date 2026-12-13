@@ -283,3 +283,4 @@ input[type=file].input { padding: 9px 12px; }
 th.num, td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 tfoot td { border-top: 2px solid var(--line); background: #f8faf9; }
 .commission { color: var(--green-700); }
+tr.row-on td { background: var(--green-50); }

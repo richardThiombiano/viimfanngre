@@ -426,3 +426,31 @@ def test_agent_commission_stats_and_export(client):
     # réservé à l'administrateur
     assert awa.get("/admin/statistiques").status_code == 403
     assert awa.get("/admin/export/activations.csv").status_code == 403
+def test_global_stock_view_admin_only(client):
+    from app.db import SessionLocal
+    from app.models import Sticker
+    from sqlalchemy import select
+    login(client)
+    awa, awa_id = _make_agent(client, "Awa Globale", "awa-glob@test.bf")
+    moussa, moussa_id = _make_agent(client, "Moussa Globale", "moussa-glob@test.bf")
+    tok = csrf_of(client.get("/admin/lots").text)
+    lots = {}
+    for aid, qty in ((awa_id, "3"), (moussa_id, "2")):
+        lots[aid] = client.post("/admin/lots", data={"csrf": tok, "quantity": qty, "agent_id": str(aid)}).headers["location"]
+    with SessionLocal() as db:
+        first = db.scalar(select(Sticker).where(Sticker.batch_id == int(lots[awa_id].rsplit('/', 1)[1])).order_by(Sticker.id))
+        tk = first.token
+    url = f"/agent/activer/{tk}"
+    assert awa.post(url, data=_activation_data(awa, url, "70 88 00 01")).status_code == 303
+    # administrateur : vue globale avec les deux agents et « Activé par »
+    page = client.get("/agent/stock").text
+    assert "Stock global" in page and "Awa Globale" in page and "Moussa Globale" in page
+    assert "Activé par" in page and "Issa Sawadogo" in page
+    # filtre par agent
+    only = client.get(f"/agent/stock?agent={moussa_id}").text
+    assert page.count("/agent/activer/") > only.count("/agent/activer/") == 2
+    assert client.get("/agent/stock?agent=abc").status_code == 200  # filtre invalide ignoré
+    # un agent ne voit que son stock et ne peut pas élargir avec ?agent=
+    mine = awa.get(f"/agent/stock?agent={moussa_id}").text
+    assert "Moussa Globale" not in mine and "Par agent" not in mine and "Mon stock" in mine
+    assert mine.count("/agent/activer/") == 2  # 3 autocollants moins 1 activé

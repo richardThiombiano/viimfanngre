@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from .. import services
 from ..db import get_db
-from ..models import Customer, Payment, ScanLog, Sticker, User, now
+from ..models import Batch, Customer, Payment, ScanLog, Sticker, User, now
 from ..security import make_cookie, read_cookie
 from ..web import FLASH_COOKIE, redirect, render, require_admin, require_agent
 
@@ -95,16 +95,32 @@ def _check_activation(user: User, st: Sticker) -> None:
     if not services.can_activate(user, st):
         raise HTTPException(403, "Cet autocollant est confié à un autre agent.")
 @router.get("/stock", response_class=HTMLResponse)
-def stock(request: Request, user: User = Depends(require_agent), db: Session = Depends(get_db)):
-    mine = Sticker.batch.has(agent_id=user.id)
-    counts = dict(db.execute(select(Sticker.status, func.count(Sticker.id)).where(mine)
+def stock(request: Request, agent: str = "", user: User = Depends(require_agent),
+          db: Session = Depends(get_db)):
+    """Agent : son propre stock. Administrateur : vue globale de tous les agents (filtrable)."""
+    focus = int(agent) if user.is_admin and agent.isdigit() else None
+    if not user.is_admin:
+        scope = [Sticker.batch.has(agent_id=user.id)]
+    else:
+        scope = [Sticker.batch.has(agent_id=focus)] if focus else [Sticker.batch_id.is_not(None)]
+    counts = dict(db.execute(select(Sticker.status, func.count(Sticker.id)).where(*scope)
                              .group_by(Sticker.status)).all())
-    items = list(db.scalars(select(Sticker).where(mine, Sticker.status == "stock")
+    items = list(db.scalars(select(Sticker).where(*scope, Sticker.status == "stock")
                             .order_by(Sticker.id).limit(100)))
     done = db.execute(select(Sticker, Customer).join(Customer, Customer.id == Sticker.customer_id)
-                      .where(mine, Sticker.activated_at.is_not(None))
+                      .where(*scope, Sticker.activated_at.is_not(None))
                       .order_by(Sticker.activated_at.desc()).limit(50)).all()
-    return render(request, "agent/stock.html", nav="stock", counts=counts, items=items, done=done)
+    summary, team = [], []
+    if user.is_admin:
+        per: dict[int, dict[str, int]] = {}
+        for aid, status, n in db.execute(select(Batch.agent_id, Sticker.status, func.count(Sticker.id))
+                                         .join(Sticker, Sticker.batch_id == Batch.id)
+                                         .group_by(Batch.agent_id, Sticker.status)):
+            per.setdefault(aid, {})[status] = n
+        team = list(db.scalars(select(User).where(User.id.in_(per)).order_by(User.name)))
+        summary = [(u, per[u.id]) for u in team]
+    return render(request, "agent/stock.html", nav="stock", counts=counts, items=items, done=done,
+                  summary=summary, focus=focus)
 @router.get("/activer/{token}", response_class=HTMLResponse)
 def activate_page(token: str, request: Request, user: User = Depends(require_agent),
                   db: Session = Depends(get_db)):

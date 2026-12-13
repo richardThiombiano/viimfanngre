@@ -1,29 +1,42 @@
 {% extends "app_base.html" %}
 {% from "_icons.html" import icon, badge %}
-{% block title %}Mon stock{% endblock %}
+{% block title %}{{ 'Stock global' if user.is_admin else 'Mon stock' }}{% endblock %}
 {% block content %}
-<div class="page-head"><div><div class="stripe"></div><h1>Mon stock d'autocollants</h1><p>Sur le terrain, scannez l'autocollant avec l'appareil photo du téléphone : l'activation s'ouvre toute seule.</p></div></div>
+<div class="page-head"><div><div class="stripe"></div>{% if user.is_admin %}<h1>Stock global</h1><p>Les autocollants de tous les agents. Un agent ne voit que son propre stock.</p>{% else %}<h1>Mon stock d'autocollants</h1><p>Sur le terrain, scannez l'autocollant avec l'appareil photo du téléphone : l'activation s'ouvre toute seule.</p>{% endif %}</div></div>
 <div class="grid g3">
   <div class="card stat"><div class="ico">{{ icon('qr') }}</div><div><b>{{ counts.get('stock', 0) }}</b><span>En stock</span></div></div>
   <div class="card stat"><div class="ico yellow">{{ icon('shield') }}</div><div><b>{{ counts.get('active', 0) + counts.get('disabled', 0) + counts.get('replaced', 0) }}</b><span>Activés</span></div></div>
   <div class="card stat"><div class="ico red">{{ icon('alert') }}</div><div><b>{{ counts.get('void', 0) }}</b><span>Annulés</span></div></div>
 </div>
+{% if user.is_admin and summary %}
 <div class="card">
-  <div class="card-head"><h2>À activer</h2>{% if counts.get('stock', 0) > items|length %}<span class="muted small">{{ items|length }} premiers sur {{ counts.get('stock', 0) }}</span>{% endif %}</div>
+  <div class="card-head"><h2>Par agent</h2>{% if focus %}<a href="/agent/stock">Voir tous les agents</a>{% endif %}</div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Agent</th><th class="num">En stock</th><th class="num">Activés</th><th class="num">Annulés</th><th class="num">Total</th><th></th></tr></thead>
+    <tbody>{% for u, n in summary %}{% set act = n.get('active', 0) + n.get('disabled', 0) + n.get('replaced', 0) %}<tr class="{{ 'row-on' if focus == u.id }}">
+      <td><div class="who"><span class="avatar av{{ u.id % 5 }}" style="color:#fff">{{ u.name|initials }}</span><div><b>{{ u.name }}</b><span>{{ u.point_of_sale or '—' }}</span></div></div></td>
+      <td class="num"><b>{{ n.get('stock', 0) }}</b></td><td class="num">{{ act }}</td><td class="num">{{ n.get('void', 0) }}</td>
+      <td class="num">{{ n.get('stock', 0) + act + n.get('void', 0) }}</td>
+      <td style="text-align:right"><a class="btn sm" href="/agent/stock?agent={{ u.id }}">Voir</a></td></tr>{% endfor %}</tbody>
+  </table></div>
+</div>
+{% endif %}
+<div class="card">
+  <div class="card-head"><h2>À activer{% if focus %} · {{ summary|selectattr('0.id', 'equalto', focus)|map(attribute='0.name')|first }}{% endif %}</h2>{% if counts.get('stock', 0) > items|length %}<span class="muted small">{{ items|length }} premiers sur {{ counts.get('stock', 0) }}</span>{% endif %}</div>
   {% if items %}<div class="table-wrap"><table>
   <thead><tr><th>Code</th><th>Lot</th><th>Agent</th><th>Lot créé le</th><th>Statut</th><th></th></tr></thead><tbody>
   {% for st in items %}<tr><td class="mono">{{ st.code }}</td><td>{{ st.batch.name }}</td><td>{{ st.batch.agent.name }}</td><td class="muted">{{ st.batch.created_at|fdate }}</td><td>{{ badge(st.status) }}</td>
     <td style="text-align:right"><a class="btn sm primary" href="/agent/activer/{{ st.token }}">Activer</a></td></tr>{% endfor %}
   </tbody></table></div>
-  {% else %}<div class="empty">{{ icon('qr') }}<p>Aucun autocollant en stock. Demandez un nouveau lot à l'administrateur.</p></div>{% endif %}
+  {% else %}<div class="empty">{{ icon('qr') }}<p>{{ 'Aucun autocollant en stock.' if user.is_admin else "Aucun autocollant en stock. Demandez un nouveau lot à l'administrateur." }}</p></div>{% endif %}
 </div>
 {% if done %}
 <div class="card">
   <div class="card-head"><h2>Activés</h2></div>
   <div class="table-wrap"><table>
-  <thead><tr><th>Code</th><th>Lot</th><th>Client</th><th>Activé le</th><th>Statut</th></tr></thead><tbody>
+  <thead><tr><th>Code</th><th>Lot</th><th>Client</th>{% if user.is_admin %}<th>Activé par</th>{% endif %}<th>Activé le</th><th>Statut</th></tr></thead><tbody>
   {% for st, c in done %}<tr><td class="mono">{{ st.code }}</td><td>{{ st.batch.name }}</td>
-    <td><a href="/agent/clients/{{ c.id }}">{{ c.full_name }}</a></td><td class="muted">{{ st.activated_at|fdate }}</td><td>{{ badge(st.status) }}</td></tr>{% endfor %}
+    <td><a href="/agent/clients/{{ c.id }}">{{ c.full_name }}</a></td>{% if user.is_admin %}<td>{{ c.agent.name if c.agent else '—' }}</td>{% endif %}<td class="muted">{{ st.activated_at|fdate }}</td><td>{{ badge(st.status) }}</td></tr>{% endfor %}
   </tbody></table></div>
 </div>
 {% endif %}
