@@ -43,7 +43,7 @@
     <div class="alert info no-print" style="margin-top:14px">{{ icon('alert') }}<div>Le code n'est affiché qu'une fois. Si cette page est fermée avant l'impression, générez un nouveau code depuis la fiche du client.</div></div>
     {% else %}
     <div class="empty no-print">{{ icon('key') }}<p>Le code d'accès n'est plus affiché.</p>
-      <form method="post" action="/agent/clients/{{ c.id }}/code" style="margin-top:14px" data-confirm="Générer un nouveau code d'accès ? L'ancien ne fonctionnera plus.">{{ csrf_field(csrf) }}<button class="btn primary">{{ icon('key') }} Générer un nouveau code</button></form></div>
+      <form method="post" action="/agent/clients/{{ c.id }}/code" style="margin-top:14px" data-confirm="Générer un nouveau code d'accès ? L'ancien ne fonctionnera plus." data-confirm-title="Générer un nouveau code ?" data-confirm-ok="Oui, générer" data-confirm-kind="danger">{{ csrf_field(csrf) }}<button class="btn primary">{{ icon('key') }} Générer un nouveau code</button></form></div>
     {% endif %}
   </div>
 </div>

@@ -30,12 +30,12 @@
       <div class="card-head"><h2>Autocollant</h2>{{ badge(s.status) }}</div>
       <dl class="facts"><dt>Code</dt><dd class="mono">{{ s.code }}</dd><dt>Créé le</dt><dd>{{ s.created_at|fdate }}</dd><dt>Enregistré par</dt><dd>{{ c.agent.name if c.agent else '—' }}</dd></dl>
       <div class="stack" style="margin-top:20px">
-        <form method="post" action="/agent/clients/{{ c.id }}/statut">{{ csrf_field(csrf) }}
+        <form method="post" action="/agent/clients/{{ c.id }}/statut"{% if s.status == 'active' %} data-confirm="Le QR code n'affichera plus les contacts d'urgence de {{ c.full_name }} tant qu'il ne sera pas réactivé. La date et votre nom seront enregistrés." data-confirm-title="Désactiver cet autocollant ?" data-confirm-ok="Oui, désactiver" data-confirm-kind="danger"{% elif s.status == 'disabled' %} data-confirm="Le QR code de {{ c.full_name }} affichera de nouveau ses contacts d'urgence à toute personne qui le scanne." data-confirm-title="Réactiver cet autocollant ?" data-confirm-ok="Oui, réactiver" data-confirm-kind="primary"{% endif %}>{{ csrf_field(csrf) }}
           {% if s.status == 'active' %}<button class="btn danger" style="width:100%">{{ icon('power') }} Désactiver l'autocollant</button>
           {% elif s.status == 'disabled' %}<button class="btn primary" style="width:100%">{{ icon('power') }} Réactiver l'autocollant</button>{% endif %}</form>
-        <form method="post" action="/agent/clients/{{ c.id }}/remplacer" data-confirm="Remplacer l'autocollant ? L'ancien QR code cessera de fonctionner.">{{ csrf_field(csrf) }}
+        <form method="post" action="/agent/clients/{{ c.id }}/remplacer" data-confirm="Remplacer l'autocollant ? L'ancien QR code cessera de fonctionner." data-confirm-title="Remplacer l'autocollant ?" data-confirm-ok="Oui, remplacer" data-confirm-kind="danger">{{ csrf_field(csrf) }}
           <button class="btn" style="width:100%">{{ icon('refresh') }} Remplacer (casque perdu ou changé)</button></form>
-        <form method="post" action="/agent/clients/{{ c.id }}/code" data-confirm="Générer un nouveau code d'accès ? L'ancien ne fonctionnera plus.">{{ csrf_field(csrf) }}
+        <form method="post" action="/agent/clients/{{ c.id }}/code" data-confirm="Générer un nouveau code d'accès ? L'ancien ne fonctionnera plus." data-confirm-title="Générer un nouveau code ?" data-confirm-ok="Oui, générer" data-confirm-kind="danger">{{ csrf_field(csrf) }}
           <button class="btn" style="width:100%">{{ icon('key') }} Nouveau code d'accès</button></form>
       </div>
     </div>
@@ -44,7 +44,7 @@
       <dl class="facts" style="grid-template-columns:140px 1fr"><dt>Né(e) le</dt><dd>{% if c.birth_date %}{{ c.birth_date|fday }} ({{ c.age }} ans){% else %}<span class="muted">À compléter</span>{% endif %}</dd><dt>Pièce d'identité</dt><dd>{{ c.id_number or '—' }}</dd><dt>Groupe sanguin</dt><dd>{{ c.blood_group or '—' }}</dd><dt>Allergie</dt><dd>{{ c.allergy or '—' }}</dd></dl>
     </div>
     {% if user.is_admin %}
-    <form method="post" action="/agent/clients/{{ c.id }}/supprimer" data-confirm="Supprimer définitivement ce client et ses données ? Cette action est irréversible.">{{ csrf_field(csrf) }}
+    <form method="post" action="/agent/clients/{{ c.id }}/supprimer" data-confirm="Supprimer définitivement ce client et ses données ? Cette action est irréversible." data-confirm-title="Supprimer ce client ?" data-confirm-ok="Oui, supprimer" data-confirm-kind="danger">{{ csrf_field(csrf) }}
       <button class="btn danger" style="width:100%">{{ icon('trash') }} Supprimer les données du client</button></form>
     {% endif %}
   </div>

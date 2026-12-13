@@ -29,7 +29,7 @@
         {% for u in team %}<option value="{{ u.id }}" {{ 'selected' if u.id == b.agent_id }}>{{ u.name }}</option>{% endfor %}</select></div>
       <button class="btn">Changer d'agent</button></form>
     {% if counts.get('stock', 0) %}
-    <form method="post" action="/admin/lots/{{ b.id }}/annuler-stock" style="margin-top:18px" data-confirm="Annuler tous les autocollants encore en stock de ce lot ? Ils ne pourront plus être activés.">{{ csrf_field(csrf) }}
+    <form method="post" action="/admin/lots/{{ b.id }}/annuler-stock" style="margin-top:18px" data-confirm="Annuler tous les autocollants encore en stock de ce lot ? Ils ne pourront plus être activés." data-confirm-title="Annuler tout le stock restant ?" data-confirm-ok="Oui, annuler tout" data-confirm-kind="danger">{{ csrf_field(csrf) }}
       <button class="btn danger">Annuler tout le stock restant</button></form>
     {% endif %}
   </div>
@@ -43,7 +43,7 @@
       <td>{% if st.customer_id %}<a href="/agent/clients/{{ st.customer_id }}">{{ names.get(st.customer_id, '—') }}</a>{% else %}<span class="muted">—</span>{% endif %}</td>
       <td>{% if st.customer_id %}{{ activated_by.get(st.customer_id, '—') }}{% else %}<span class="muted">—</span>{% endif %}</td>
       <td class="muted">{{ st.activated_at|fdate }}</td>
-      <td style="text-align:right">{% if st.status == 'stock' %}<form method="post" action="/admin/autocollants/{{ st.id }}/annuler" data-confirm="Annuler {{ st.code }} (perdu ou volé) ? Il ne pourra plus être activé.">{{ csrf_field(csrf) }}<button class="btn sm danger">Annuler</button></form>{% endif %}</td>
+      <td style="text-align:right">{% if st.status == 'stock' %}<form method="post" action="/admin/autocollants/{{ st.id }}/annuler" data-confirm="Annuler {{ st.code }} (perdu ou volé) ? Il ne pourra plus être activé." data-confirm-title="Annuler cet autocollant ?" data-confirm-ok="Oui, annuler" data-confirm-kind="danger">{{ csrf_field(csrf) }}<button class="btn sm danger">Annuler</button></form>{% endif %}</td>
     </tr>{% endfor %}</tbody>
   </table></div>
 </div>

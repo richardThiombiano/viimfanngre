@@ -17,7 +17,7 @@
   <button class="btn primary lg" style="width:100%">{{ icon('check') }} Enregistrer</button>
 </form>
 {% if s.status in ('active', 'disabled') %}
-<form method="post" action="/client/statut" style="margin-top:14px" data-confirm="{{ 'Désactiver votre autocollant ? Les contacts ne seront plus affichés.' if s.status == 'active' else 'Réactiver votre autocollant ?' }}">{{ csrf_field(csrf) }}
+<form method="post" action="/client/statut" style="margin-top:14px" {% if s.status == 'active' %}data-confirm="Les contacts d'urgence ne s'afficheront plus quand on scanne votre casque. Vous pourrez le réactiver à tout moment ici." data-confirm-title="Désactiver votre autocollant ?" data-confirm-ok="Oui, désactiver" data-confirm-kind="danger"{% else %}data-confirm="Vos contacts d'urgence s'afficheront de nouveau quand on scanne votre casque." data-confirm-title="Réactiver votre autocollant ?" data-confirm-ok="Oui, réactiver" data-confirm-kind="primary"{% endif %}>{{ csrf_field(csrf) }}
   <button class="btn {{ 'danger' if s.status == 'active' }}" style="width:100%">{{ icon('power') }} {{ 'Désactiver mon autocollant' if s.status == 'active' else 'Réactiver mon autocollant' }}</button></form>
 {% endif %}
 <form method="post" action="/deconnexion" style="margin-top:10px">{{ csrf_field(csrf) }}<button class="btn" style="width:100%">Me déconnecter</button></form>

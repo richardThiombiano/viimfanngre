@@ -16,10 +16,65 @@
     document.addEventListener(ev, function (e) { if (e.target.classList) e.target.classList.remove("invalid"); });
   });
 
-  // confirmations
+  // confirmations : fenêtre stylée. Options sur le formulaire : data-confirm (message),
+  // data-confirm-title, data-confirm-ok (texte du bouton), data-confirm-kind="danger" | "primary"
+  var ICONS = {
+    danger: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.4 6.6a9 9 0 1 1-12.8 0M12 2v10"/></svg>',
+    primary: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>'
+  };
+  var dlg = null, lastFocus = null, onOk = null;
+  function buildDialog() {
+    dlg = document.createElement("div");
+    dlg.className = "dlg";
+    dlg.hidden = true;
+    dlg.innerHTML = '<div class="dlg-backdrop" data-dlg="cancel"></div>' +
+      '<div class="dlg-box" role="alertdialog" aria-modal="true" aria-labelledby="dlg-title" aria-describedby="dlg-text">' +
+      '<div class="dlg-icon"></div><h3 id="dlg-title"></h3><p id="dlg-text"></p>' +
+      '<div class="dlg-actions"><button type="button" class="btn" data-dlg="cancel">Annuler</button>' +
+      '<button type="button" class="btn" data-dlg="ok"></button></div></div>';
+    document.body.appendChild(dlg);
+    dlg.addEventListener("click", function (e) {
+      var t = e.target.closest("[data-dlg]");
+      if (!t) return;
+      var ok = t.getAttribute("data-dlg") === "ok", run = onOk;
+      closeDialog();
+      if (ok && run) run();
+    });
+    document.addEventListener("keydown", function (e) {
+      if (dlg.hidden) return;
+      if (e.key === "Escape") { e.preventDefault(); closeDialog(); }
+      if (e.key === "Tab") {  // le focus reste dans la fenêtre
+        var b = $$(".dlg-actions .btn", dlg), i = b.indexOf(document.activeElement);
+        e.preventDefault();
+        b[(i + (e.shiftKey ? b.length - 1 : 1)) % b.length].focus();
+      }
+    });
+  }
+  function closeDialog() {
+    dlg.hidden = true; onOk = null;
+    document.body.classList.remove("dlg-open");
+    if (lastFocus && lastFocus.focus) lastFocus.focus();
+  }
+  function askConfirm(form, done) {
+    if (!dlg) buildDialog();
+    var kind = form.getAttribute("data-confirm-kind") === "primary" ? "primary" : "danger";
+    $(".dlg-icon", dlg).className = "dlg-icon " + kind;
+    $(".dlg-icon", dlg).innerHTML = ICONS[kind];
+    $("#dlg-title", dlg).textContent = form.getAttribute("data-confirm-title") || "Confirmer l'action";
+    $("#dlg-text", dlg).textContent = form.getAttribute("data-confirm");
+    var ok = $('[data-dlg="ok"]', dlg);
+    ok.textContent = form.getAttribute("data-confirm-ok") || "Confirmer";
+    ok.className = "btn " + (kind === "danger" ? "danger solid" : "primary");
+    lastFocus = document.activeElement; onOk = done;
+    dlg.hidden = false;
+    document.body.classList.add("dlg-open");
+    $('[data-dlg="cancel"].btn', dlg).focus();  // le bouton le plus sûr est sélectionné par défaut
+  }
   document.addEventListener("submit", function (e) {
-    var m = e.target.getAttribute("data-confirm");
-    if (m && !window.confirm(m)) e.preventDefault();
+    var f = e.target;
+    if (!f.getAttribute || !f.getAttribute("data-confirm") || f.__confirmed) return;
+    e.preventDefault();
+    askConfirm(f, function () { f.__confirmed = true; f.submit(); });
   });
 
   // impression ciblée : data-print="sticker" | "receipt"
