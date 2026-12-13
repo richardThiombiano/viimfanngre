@@ -567,3 +567,69 @@ def test_agent_statistics_counts_active_days_correctly(client):
     page = client.get(f"/admin/stats-agents?agent={aid}&du=2031-03-01&au=2031-03-31").text
     assert "actif 3 j sur 31" in page
     assert "<b>4</b><span>Activations" in page
+def test_stock_disabled_tab_lists_deactivated_stickers(client):
+    from app.db import SessionLocal
+    from app.models import Customer, Sticker
+    from sqlalchemy import select
+    login(client)
+    awa, awa_id = _make_agent(client, "Awa Désactive", "awa-off@test.bf")
+    tok = csrf_of(client.get("/admin/lots").text)
+    lot = client.post("/admin/lots", data={"csrf": tok, "quantity": "2", "agent_id": str(awa_id)}).headers["location"]
+    with SessionLocal() as db:
+        toks = [s.token for s in db.scalars(select(Sticker).where(Sticker.batch_id == int(lot.rsplit('/', 1)[1])).order_by(Sticker.id))]
+    url = f"/agent/activer/{toks[0]}"
+    resp = awa.post(url, data={**_activation_data(awa, url, "70 31 00 01"), "first_name": "Désactivé", "last_name": "DuLot"})
+    cid = int(re.search(r"/clients/(\d+)/remise", resp.headers["location"]).group(1))
+    # un client de l'ancien parcours (autocollant hors lot), désactivé aussi
+    customer_form(client, phone="70 31 00 02", first_name="Désactivé", last_name="HorsLot")
+    with SessionLocal() as db:
+        old_cid = db.scalar(select(Customer.id).where(Customer.phone == "+22670310002"))
+    page = client.get("/agent/stock?onglet=desactives").text
+    assert "DuLot" not in page and "HorsLot" not in page  # rien n'est encore désactivé
+    # désactivations : l'agent désactive celui de son lot, l'administrateur l'autre
+    awa.post(f"/agent/clients/{cid}/statut", data={"csrf": csrf_of(awa.get(f"/agent/clients/{cid}").text)})
+    client.post(f"/agent/clients/{old_cid}/statut", data={"csrf": csrf_of(client.get(f"/agent/clients/{old_cid}").text)})
+    page = client.get("/agent/stock?onglet=desactives").text
+    assert "DuLot" in page and "HorsLot" in page and "Hors lot" in page and "Désactivé</span>" in page
+    # date et auteur de chaque désactivation sont enregistrés
+    assert "Awa Désactive" in page and "Administrateur" in page and "Avant l'historique" not in page
+    from app.models import StickerEvent
+    with SessionLocal() as db:
+        events = list(db.scalars(select(StickerEvent).order_by(StickerEvent.id)))
+    assert [e.action for e in events[-2:]] == ["disabled", "disabled"] and all(e.at for e in events[-2:])
+    assert re.search(r"Désactivés <span class=\"count\">\d+</span>", page)
+    # filtré sur un agent : seulement les siens
+    only = client.get(f"/agent/stock?onglet=desactives&agent={awa_id}").text
+    assert "DuLot" in only and "HorsLot" not in only
+    # l'agent ne voit que ses propres désactivés
+    mine = awa.get("/agent/stock?onglet=desactives").text
+    assert "DuLot" in mine and "HorsLot" not in mine
+    # le désactivé n'est plus lisible au scan
+    assert "désactivé" in TestClient(app).get(f"/s/{toks[0]}").text.lower()
+    assert "Aucun autocollant désactivé" in client.get(f"/agent/stock?onglet=desactives&agent={awa_id + 999}").text
+def test_sticker_history_client_toggle_and_reactivation(client):
+    from app.db import SessionLocal
+    from app.models import Customer, Sticker, StickerEvent
+    from sqlalchemy import select
+    login(client)
+    customer_form(client, phone="70 32 00 01", first_name="Historique", last_name="Client")
+    with SessionLocal() as db:
+        cust = db.scalar(select(Customer).where(Customer.phone == "+22670320001"))
+        cid, sid = cust.id, cust.sticker.id
+    # le client désactive lui-même son autocollant depuis son espace (code d'accès régénéré par l'agent)
+    code = re.search(r'class="code">([^<]+)<', client.post(f"/agent/clients/{cid}/code", data={"csrf": csrf_of(client.get(f"/agent/clients/{cid}").text)}, follow_redirects=True).text).group(1)
+    me = TestClient(app, follow_redirects=False)
+    assert me.post("/client/connexion", data={"phone": "70 32 00 01", "code": code}).status_code == 303
+    assert me.post("/client/statut", data={"csrf": csrf_of(me.get("/client").text)}).status_code == 303
+    page = client.get("/agent/stock?onglet=desactives").text
+    assert "Historique Client" in page and "Le client" in page
+    # réactivation par l'administrateur : l'autocollant sort de l'onglet, l'historique reste
+    client.post(f"/agent/clients/{cid}/statut", data={"csrf": csrf_of(client.get(f"/agent/clients/{cid}").text)})
+    assert "Historique Client" not in client.get("/agent/stock?onglet=desactives").text
+    with SessionLocal() as db:
+        ev = list(db.scalars(select(StickerEvent).where(StickerEvent.sticker_id == sid).order_by(StickerEvent.id)))
+        assert db.get(Sticker, sid).status == "active"
+    assert [(e.action, e.by_client) for e in ev] == [("disabled", True), ("enabled", False)]
+    assert ev[0].user_id is None and ev[1].user_id is not None
+    # suppression du client : l'historique disparaît avec lui, sans erreur
+    assert client.post(f"/agent/clients/{cid}/supprimer", data={"csrf": csrf_of(client.get(f"/agent/clients/{cid}").text)}).status_code == 303

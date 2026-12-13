@@ -13,7 +13,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from . import config
-from .models import Batch, Contact, Customer, Payment, Sticker, User, now
+from .models import Batch, Contact, Customer, Payment, Sticker, StickerEvent, User, now
 from .security import hash_code, new_access_code, new_token
 
 BLOOD_GROUPS = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]
@@ -264,6 +264,15 @@ def register_customer(db: Session, agent: User, person: dict, contacts: list[dic
     return customer, code
 
 
+def toggle_sticker(db: Session, sticker: Sticker, user: User | None = None, by_client: bool = False) -> bool:
+    """Active ou désactive l'autocollant et garde la trace (date et auteur). Renvoie False si ce n'est pas possible."""
+    if sticker.status not in ("active", "disabled"):
+        return False
+    sticker.status = "disabled" if sticker.status == "active" else "active"
+    sticker.events.append(StickerEvent(action="disabled" if sticker.status == "disabled" else "enabled",
+                                       user_id=None if by_client else (user.id if user else None), by_client=by_client))
+    db.commit()
+    return True
 def replace_sticker(db: Session, customer: Customer) -> Sticker:
     for s in customer.stickers:
         if s.status != "replaced":

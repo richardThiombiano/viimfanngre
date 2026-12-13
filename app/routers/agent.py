@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from .. import services
 from ..db import get_db
-from ..models import Batch, Customer, Payment, ScanLog, Sticker, User, now
+from ..models import Batch, Customer, Payment, ScanLog, Sticker, StickerEvent, User, now
 from ..security import make_cookie, read_cookie
 from ..web import FLASH_COOKIE, redirect, render, require_admin, require_agent
 
@@ -107,16 +107,28 @@ def stock(request: Request, agent: str = "", onglet: str = "activer", page: int 
         scope = [Sticker.batch.has(agent_id=focus)] if focus else [Sticker.batch_id.is_not(None)]
     counts = dict(db.execute(select(Sticker.status, func.count(Sticker.id)).where(*scope)
                              .group_by(Sticker.status)).all())
-    tab = onglet if onglet in ("activer", "actives") else "activer"
+    tab = onglet if onglet in ("activer", "actives", "desactives") else "activer"
+    # Les désactivés incluent les autocollants hors lot (ancien parcours) pour la vue globale de l'administrateur.
+    scope_off = scope if (focus or not user.is_admin) else []
+    n_disabled = db.scalar(select(func.count(Sticker.id)).where(*scope_off, Sticker.status == "disabled")) or 0
     if tab == "activer":
         where = [*scope, Sticker.status == "stock"]
         total = counts.get("stock", 0)
         stmt = select(Sticker).where(*where).order_by(Sticker.id)
-    else:
+    elif tab == "actives":
         where = [*scope, Sticker.activated_at.is_not(None)]
         total = db.scalar(select(func.count(Sticker.id)).where(*where)) or 0
         stmt = (select(Sticker, Customer).join(Customer, Customer.id == Sticker.customer_id)
                 .where(*where).order_by(Sticker.activated_at.desc(), Sticker.id.desc()))
+    else:
+        total = n_disabled
+        last_off = (select(StickerEvent.sticker_id, func.max(StickerEvent.id).label("eid"))
+                    .where(StickerEvent.action == "disabled").group_by(StickerEvent.sticker_id).subquery())
+        stmt = (select(Sticker, Customer, StickerEvent).join(Customer, Customer.id == Sticker.customer_id)
+                .outerjoin(last_off, last_off.c.sticker_id == Sticker.id)
+                .outerjoin(StickerEvent, StickerEvent.id == last_off.c.eid)
+                .where(*scope_off, Sticker.status == "disabled")
+                .order_by(StickerEvent.at.desc().nulls_last(), Sticker.id.desc()))
     pages = max(1, -(-total // PAGE_SIZE))
     page = min(max(page, 1), pages)
     stmt = stmt.limit(PAGE_SIZE).offset((page - 1) * PAGE_SIZE)
@@ -132,7 +144,7 @@ def stock(request: Request, agent: str = "", onglet: str = "activer", page: int 
         summary = [(u, per[u.id]) for u in db.scalars(select(User).where(User.id.in_(per)).order_by(User.name))]
     return render(request, "agent/stock.html", nav="stock", counts=counts, summary=summary, focus=focus,
                   tab=tab, rows=rows, total=total, page=page, pages=pages, page_size=PAGE_SIZE,
-                  n_activated=n_activated)
+                  n_activated=n_activated, n_disabled=n_disabled)
 @router.get("/activer/{token}", response_class=HTMLResponse)
 def activate_page(token: str, request: Request, user: User = Depends(require_agent),
                   db: Session = Depends(get_db)):
@@ -196,9 +208,8 @@ async def replace(cid: int, user: User = Depends(require_agent), db: Session = D
 @router.post("/clients/{cid}/statut")
 async def toggle(cid: int, user: User = Depends(require_agent), db: Session = Depends(get_db)):
     s = _customer(db, cid).sticker
-    if s and s.status in ("active", "disabled"):
-        s.status = "disabled" if s.status == "active" else "active"
-        db.commit()
+    if s:
+        services.toggle_sticker(db, s, user=user)
     return redirect(f"/agent/clients/{cid}")
 
 

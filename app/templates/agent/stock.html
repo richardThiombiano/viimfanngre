@@ -4,9 +4,10 @@
 {% block content %}
 {% set base = '/agent/stock?' ~ ('agent=' ~ focus ~ '&' if focus else '') %}
 <div class="page-head"><div><div class="stripe"></div>{% if user.is_admin %}<h1>Stock global</h1><p>Les autocollants de tous les agents. Un agent ne voit que son propre stock.</p>{% else %}<h1>Mon stock d'autocollants</h1><p>Sur le terrain, scannez l'autocollant avec l'appareil photo du téléphone : l'activation s'ouvre toute seule.</p>{% endif %}</div></div>
-<div class="grid g3">
+<div class="grid g4">
   <div class="card stat"><div class="ico">{{ icon('qr') }}</div><div><b>{{ counts.get('stock', 0) }}</b><span>En stock</span></div></div>
   <div class="card stat"><div class="ico yellow">{{ icon('shield') }}</div><div><b>{{ n_activated }}</b><span>Activés</span></div></div>
+  <div class="card stat"><div class="ico red">{{ icon('power') }}</div><div><b>{{ n_disabled }}</b><span>Désactivés</span></div></div>
   <div class="card stat"><div class="ico red">{{ icon('alert') }}</div><div><b>{{ counts.get('void', 0) }}</b><span>Annulés</span></div></div>
 </div>
 {% if user.is_admin and summary %}
@@ -26,6 +27,7 @@
   <div class="tabs" role="tablist">
     <a role="tab" aria-selected="{{ 'true' if tab == 'activer' }}" class="{{ 'on' if tab == 'activer' }}" href="{{ base }}onglet=activer">À activer <span class="count">{{ counts.get('stock', 0) }}</span></a>
     <a role="tab" aria-selected="{{ 'true' if tab == 'actives' }}" class="{{ 'on' if tab == 'actives' }}" href="{{ base }}onglet=actives">Activés <span class="count">{{ n_activated }}</span></a>
+    <a role="tab" aria-selected="{{ 'true' if tab == 'desactives' }}" class="{{ 'on' if tab == 'desactives' }}" href="{{ base }}onglet=desactives">Désactivés <span class="count">{{ n_disabled }}</span></a>
   </div>
   {% if rows %}
   <div class="table-wrap"><table>
@@ -33,6 +35,12 @@
   <thead><tr><th>Code</th><th>Lot</th><th>Agent</th><th>Lot créé le</th><th>Statut</th><th></th></tr></thead><tbody>
   {% for st in rows %}<tr><td class="mono">{{ st.code }}</td><td>{{ st.batch.name }}</td><td>{{ st.batch.agent.name }}</td><td class="muted">{{ st.batch.created_at|fdate }}</td><td>{{ badge(st.status) }}</td>
     <td style="text-align:right"><a class="btn sm primary" href="/agent/activer/{{ st.token }}">Activer</a></td></tr>{% endfor %}
+  {% elif tab == 'desactives' %}
+  <thead><tr><th>Code</th><th>Lot</th><th>Client</th>{% if user.is_admin %}<th>Activé par</th>{% endif %}<th>Désactivé le</th><th>Désactivé par</th><th>Statut</th></tr></thead><tbody>
+  {% for st, c, ev in rows %}<tr><td class="mono">{{ st.code }}</td><td>{{ st.batch.name if st.batch else 'Hors lot' }}</td>
+    <td><a href="/agent/clients/{{ c.id }}">{{ c.full_name }}</a></td>{% if user.is_admin %}<td>{{ c.agent.name if c.agent else '—' }}</td>{% endif %}
+    {% if ev %}<td class="muted">{{ ev.at|fdate }}</td><td>{{ ev.author }}</td>{% else %}<td class="muted" colspan="2" title="Désactivé avant la mise en place de l'historique">Avant l'historique</td>{% endif %}
+    <td>{{ badge(st.status) }}</td></tr>{% endfor %}
   {% else %}
   <thead><tr><th>Code</th><th>Lot</th><th>Client</th>{% if user.is_admin %}<th>Activé par</th>{% endif %}<th>Activé le</th><th>Statut</th></tr></thead><tbody>
   {% for st, c in rows %}<tr><td class="mono">{{ st.code }}</td><td>{{ st.batch.name }}</td>
@@ -51,7 +59,7 @@
   </nav>
   {% endif %}
   {% else %}
-  <div class="empty">{{ icon('qr') }}<p>{% if tab == 'activer' %}{{ 'Aucun autocollant en stock.' if user.is_admin else "Aucun autocollant en stock. Demandez un nouveau lot à l'administrateur." }}{% else %}Aucun autocollant activé pour le moment.{% endif %}</p></div>
+  <div class="empty">{{ icon('qr') }}<p>{% if tab == 'activer' %}{{ 'Aucun autocollant en stock.' if user.is_admin else "Aucun autocollant en stock. Demandez un nouveau lot à l'administrateur." }}{% elif tab == 'desactives' %}Aucun autocollant désactivé.{% else %}Aucun autocollant activé pour le moment.{% endif %}</p></div>
   {% endif %}
 </div>
 {% endblock %}

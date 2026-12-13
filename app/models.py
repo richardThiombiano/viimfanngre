@@ -103,12 +103,26 @@ class Sticker(Base):
     activated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     batch: Mapped["Batch | None"] = relationship(back_populates="stickers")
+    events: Mapped[list["StickerEvent"]] = relationship(cascade="all, delete-orphan", order_by="StickerEvent.id")
 
     @property
     def code(self) -> str:
         return f"VF-{self.id:06d}"
 
 
+class StickerEvent(Base):
+    """Historique des désactivations et réactivations d'un autocollant : quand, et par qui."""
+    __tablename__ = "sticker_events"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sticker_id: Mapped[int] = mapped_column(ForeignKey("stickers.id"), index=True)
+    action: Mapped[str] = mapped_column(String(10))  # disabled | enabled
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)  # vide si c'est le client
+    by_client: Mapped[bool] = mapped_column(Boolean, default=False)
+    at: Mapped[datetime] = mapped_column(DateTime, default=now, index=True)
+    user: Mapped["User | None"] = relationship()
+    @property
+    def author(self) -> str:
+        return "Le client" if self.by_client else (self.user.name if self.user else "—")
 class Payment(Base):
     """Trace de l'encaissement fait par l'agent. Aucune donnée bancaire."""
     __tablename__ = "payments"

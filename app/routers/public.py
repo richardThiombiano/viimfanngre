@@ -154,7 +154,6 @@ async def client_save(request: Request, customer: Customer = Depends(require_cli
 async def client_status(request: Request, customer: Customer = Depends(require_client),
                         db: Session = Depends(get_db)):
     s = customer.sticker
-    if s and s.status in ("active", "disabled"):
-        s.status = "disabled" if s.status == "active" else "active"
-        db.commit()
+    if s:
+        services.toggle_sticker(db, s, by_client=True)
     return redirect("/client")
