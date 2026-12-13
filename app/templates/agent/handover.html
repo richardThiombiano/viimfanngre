@@ -1,5 +1,5 @@
 {% extends "app_base.html" %}
-{% from "_icons.html" import icon, csrf_field %}
+{% from "_icons.html" import icon, csrf_field, flag_bf %}
 {% block title %}Remise de l'autocollant{% endblock %}
 {% block content %}
 {% set s = c.sticker %}
@@ -15,9 +15,12 @@
   {% else %}<div class="card sticker-block">
     <div class="card-head no-print"><h2>1. Autocollant</h2><button class="btn primary" data-print="sticker">{{ icon('printer') }} Imprimer</button></div>
     <div class="preview"><div class="sticker">
-      <div class="top">En cas d'accident</div>
+      <div class="top"><b>EN CAS D'ACCIDENT</b><span>Scannez ce code</span></div>
       <div class="qr">{{ qr_svg(scan_url(s.token)) }}</div>
-      <div class="bot"><b>Scannez · Appelez ses proches</b><small>QR VIIM FAANGRÉ</small><div class="id">{{ s.code }}</div></div>
+      <div class="id">{{ s.code }}</div>
+      <div class="sub">Contacts d'urgence du conducteur</div>
+      <div class="foot"><b>Avira Labs</b>{{ flag_bf() }}</div>
+    </div></div>
     </div></div>
     <p class="muted small no-print" style="margin-top:14px">Imprimez à 100 % (sans mise à l'échelle). Le QR code fait environ 4 cm : à coller sur une surface plate, près de la visière.</p>
   </div>

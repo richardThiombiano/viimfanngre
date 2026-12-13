@@ -27,6 +27,7 @@ ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "")
 PHOTOS_DIR = os.environ.get("PHOTOS_DIR", "data/photos")
 MAX_PHOTO_BYTES = 5 * 1024 * 1024
 PRICE_FCFA = 2000
+COMMISSION_FCFA = int(os.environ.get("COMMISSION_FCFA", "0") or 0)  # commission par activation proposée par défaut
 MAX_CONTACTS = 5
 SESSION_MAX_AGE = 12 * 3600
 MAX_TRIES, WINDOW = 5, 900  # 5 essais par 15 minutes

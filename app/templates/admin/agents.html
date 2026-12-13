@@ -3,32 +3,69 @@
 {% from "_contacts.html" import errors_box %}
 {% block title %}Équipe{% endblock %}
 {% block content %}
-<div class="page-head"><div><div class="stripe"></div><h1>Équipe</h1><p>Un compte par agent. Désactivez un compte pour couper immédiatement son accès.</p></div></div>
-{{ errors_box(errors) }}
-<div class="grid g-main" style="margin-top:{{ 18 if errors else 0 }}px">
-  <div class="card" style="margin-top:0">
-    <div class="table-wrap"><table>
-      <thead><tr><th>Compte</th><th>Point de vente</th><th>Ventes</th><th>Statut</th><th></th></tr></thead>
-      <tbody>{% for u, n in rows %}<tr>
-        <td><div class="who"><span class="avatar">{{ u.name|initials }}</span><div><b>{{ u.name }}{{ ' · admin' if u.is_admin }}</b><span>{{ u.email }}</span></div></div></td>
-        <td>{{ u.point_of_sale or '—' }}</td><td>{{ n }}</td>
-        <td><span class="badge {{ 'active' if u.active else 'disabled' }}">{{ 'Actif' if u.active else 'Désactivé' }}</span></td>
-        <td><div class="row wrap" style="justify-content:flex-end">
-          {% if u.id != user.id %}<form method="post" action="/admin/agents/{{ u.id }}/statut">{{ csrf_field(csrf) }}<button class="btn sm {{ 'danger' if u.active }}">{{ 'Désactiver' if u.active else 'Réactiver' }}</button></form>{% endif %}
-          <form method="post" action="/admin/agents/{{ u.id }}/mot-de-passe" class="row" style="gap:6px">{{ csrf_field(csrf) }}<input class="input" style="width:150px;padding:6px 10px" type="password" name="password" minlength="10" required placeholder="Nouveau mot de passe" autocomplete="new-password"><button class="btn sm">OK</button></form>
-        </div></td>
-      </tr>{% endfor %}</tbody>
-    </table></div>
-  </div>
-  <div class="card" style="margin-top:0">
-    <div class="card-head"><h2>Ajouter un compte</h2></div>
+{% set n_admin = rows|selectattr('0.role', 'equalto', 'admin')|list|length %}
+{% set n_off = rows|rejectattr('0.active')|list|length %}
+<div class="page-head">
+  <div><div class="stripe"></div><h1>Équipe</h1><p>Un compte par personne. Désactiver un compte coupe son accès immédiatement.</p></div>
+  <a class="btn primary lg" href="#nouveau">{{ icon('user-plus') }} Nouveau compte</a>
+</div>
+<div class="grid g4 team-stats">
+  <div class="card stat"><div class="ico">{{ icon('users') }}</div><div><b>{{ rows|length }}</b><span>Comptes</span></div></div>
+  <div class="card stat"><div class="ico">{{ icon('check') }}</div><div><b>{{ rows|length - n_off }}</b><span>Actifs</span></div></div>
+  <div class="card stat"><div class="ico yellow">{{ icon('shield') }}</div><div><b>{{ n_admin }}</b><span>Administrateur{{ 's' if n_admin > 1 }}</span></div></div>
+  <div class="card stat"><div class="ico red">{{ icon('power') }}</div><div><b>{{ n_off }}</b><span>Désactivé{{ 's' if n_off > 1 }}</span></div></div>
+</div>
+<div class="team-grid">
+  {% for u, n in rows %}
+  <article class="member {{ 'off' if not u.active }}">
+    <header>
+      <span class="avatar xl av{{ u.id % 5 }}">{{ u.name|initials }}</span>
+      <div class="id">
+        <h3>{{ u.name }}</h3>
+        <a class="mail" href="mailto:{{ u.email }}">{{ u.email }}</a>
+      </div>
+      <span class="role {{ u.role }}">{{ 'Admin' if u.is_admin else 'Agent' }}</span>
+    </header>
+    <div class="meta">
+      <div>{{ icon('home') }}<span>{{ u.point_of_sale or 'Point de vente non renseigné' }}</span></div>
+      <div>{{ icon('eye') }}<span>Membre depuis le {{ u.created_at|fday }}</span></div>
+    </div>
+    <div class="nums">
+      <div><b>{{ n }}</b><span>Ventes</span></div>
+      <div><b>{{ stock.get(u.id, 0) }}</b><span>En stock</span></div>
+      <div><span class="badge {{ 'active' if u.active else 'disabled' }}">{{ 'Actif' if u.active else 'Désactivé' }}</span></div>
+    </div>
+    <footer>
+      <details class="pw">
+        <summary class="btn sm">{{ icon('key') }} Mot de passe</summary>
+        <form method="post" action="/admin/agents/{{ u.id }}/mot-de-passe" autocomplete="off">{{ csrf_field(csrf) }}
+          <input class="input" type="password" name="password" minlength="10" required placeholder="Nouveau mot de passe (10 car. min.)" autocomplete="new-password" aria-label="Nouveau mot de passe de {{ u.name }}">
+          <button class="btn sm primary">Enregistrer</button>
+        </form>
+      </details>
+      {% if u.id != user.id %}
+      <form method="post" action="/admin/agents/{{ u.id }}/statut" data-confirm="{{ 'Désactiver le compte de ' ~ u.name ~ ' ? Son accès est coupé immédiatement.' if u.active else 'Réactiver le compte de ' ~ u.name ~ ' ?' }}">{{ csrf_field(csrf) }}
+        <button class="switch {{ 'on' if u.active }}" role="switch" aria-checked="{{ 'true' if u.active else 'false' }}" aria-label="{{ 'Désactiver' if u.active else 'Réactiver' }} {{ u.name }}"><i></i><span>{{ 'Actif' if u.active else 'Inactif' }}</span></button>
+      </form>
+      {% else %}<span class="muted small">Votre compte</span>{% endif %}
+    </footer>
+  </article>
+  {% endfor %}
+</div>
+<div class="modal {{ 'open' if errors }}" id="nouveau" role="dialog" aria-modal="true" aria-labelledby="nouveau-t">
+  <a class="backdrop" href="#" aria-label="Fermer"></a>
+  <div class="sheet card">
+    <div class="card-head"><div><h2 id="nouveau-t">Nouveau compte</h2><p class="muted small">L'agent se connecte avec son e-mail et ce mot de passe provisoire.</p></div><a class="btn sm" href="#">Fermer</a></div>
+    {{ errors_box(errors) }}
     <form method="post" class="stack" autocomplete="off">{{ csrf_field(csrf) }}
-      <div class="field"><label>Nom complet</label><input class="input" name="name" required maxlength="80" value="{{ f.name or '' }}"></div>
-      <div class="field"><label>E-mail</label><input class="input" type="email" name="email" required value="{{ f.email or '' }}"></div>
-      <div class="field"><label>Point de vente</label><input class="input" name="point_of_sale" maxlength="80" value="{{ f.point_of_sale or '' }}" placeholder="Ex. Marché de Ouaga 2000"></div>
-      <div class="field"><label>Mot de passe provisoire</label><input class="input" type="password" name="password" required minlength="10" autocomplete="new-password"><span class="hint">10 caractères minimum.</span></div>
-      <div class="field"><label>Rôle</label><select class="input" name="role"><option value="agent">Agent</option><option value="admin" {{ 'selected' if f.role == 'admin' }}>Administrateur</option></select></div>
-      <button class="btn primary">{{ icon('plus') }} Créer le compte</button>
+      <div class="form-grid">
+        <div class="field"><label for="n-name">Nom complet</label><input class="input" id="n-name" name="name" required maxlength="80" value="{{ f.name or '' }}"></div>
+        <div class="field"><label for="n-email">E-mail</label><input class="input" id="n-email" type="email" name="email" required value="{{ f.email or '' }}"></div>
+        <div class="field"><label for="n-pos">Point de vente</label><input class="input" id="n-pos" name="point_of_sale" maxlength="80" value="{{ f.point_of_sale or '' }}" placeholder="Ex. Marché de Ouaga 2000"></div>
+        <div class="field"><label for="n-role">Rôle</label><select class="input" id="n-role" name="role"><option value="agent">Agent de terrain</option><option value="admin" {{ 'selected' if f.role == 'admin' }}>Administrateur</option></select></div>
+        <div class="field full"><label for="n-pw">Mot de passe provisoire</label><input class="input" id="n-pw" type="password" name="password" required minlength="10" autocomplete="new-password"><span class="hint">10 caractères minimum. L'application mobile est réservée au rôle Agent.</span></div>
+      </div>
+      <div class="row" style="justify-content:flex-end;margin-top:6px"><a class="btn" href="#">Annuler</a><button class="btn primary">{{ icon('plus') }} Créer le compte</button></div>
     </form>
   </div>
 </div>

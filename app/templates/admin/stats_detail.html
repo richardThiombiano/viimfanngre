@@ -1,0 +1,25 @@
+{% extends "app_base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Activations de {{ agent.name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><div class="stripe"></div><h1>{{ agent.name }}</h1><p>{{ agent.point_of_sale or 'Agent' }} · du {{ du|isofr }} au {{ au|isofr }}</p></div>
+  <a class="btn" href="/admin/statistiques?du={{ du }}&au={{ au }}&commission={{ rate }}">{{ icon('left') }} Retour</a>
+</div>
+<div class="grid g3">
+  <div class="card stat"><div class="ico">{{ icon('qr') }}</div><div><b>{{ rows|length }}</b><span>Activations</span></div></div>
+  <div class="card stat"><div class="ico yellow">{{ icon('cash') }}</div><div><b>{{ '{:,}'.format(total).replace(',', ' ') }}</b><span>FCFA encaissés</span></div></div>
+  <div class="card stat"><div class="ico red">{{ icon('users') }}</div><div><b>{{ '{:,}'.format(rows|length * rate).replace(',', ' ') }}</b><span>FCFA de commission ({{ rate|fcfa }} chacune)</span></div></div>
+</div>
+<div class="card">
+  {% if rows %}<div class="table-wrap"><table>
+    <thead><tr><th>Date</th><th>Client</th><th>Autocollant</th><th>Paiement</th><th class="num">Montant</th></tr></thead>
+    <tbody>{% for p, c in rows %}<tr>
+      <td class="muted">{{ p.created_at|fdate }}</td><td><a href="/agent/clients/{{ c.id }}">{{ c.full_name }}</a></td>
+      <td class="mono">{{ c.sticker.code if c.sticker else '—' }}</td>
+      <td>{{ PAYMENT_PROVIDERS.get(p.provider) or PAYMENT_METHODS.get(p.method, p.method) }}{% if p.reference %} <span class="muted small">· {{ p.reference }}</span>{% endif %}</td>
+      <td class="num">{{ p.amount|fcfa }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% else %}<div class="empty"><p>Aucune activation sur cette période.</p></div>{% endif %}
+</div>
+{% endblock %}

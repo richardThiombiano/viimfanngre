@@ -30,6 +30,7 @@ templates.env.globals["asset"] = asset
 templates.env.globals["today"] = lambda: services.now_date().isoformat()
 templates.env.filters["fdate"] = lambda d: d.strftime("%d/%m/%Y %H:%M") if d else ""
 templates.env.filters["fday"] = lambda d: d.strftime("%d/%m/%Y") if d else ""
+templates.env.filters["isofr"] = lambda v: f"{v[8:10]}/{v[5:7]}/{v[:4]}" if v and len(v) == 10 else v
 templates.env.filters["fage"] = lambda a: f"{a} an{'s' if a > 1 else ''}"
 templates.env.filters["mask_id"] = lambda v: ("•" * max(len(v) - 3, 0) + v[-3:]) if len(v) > 4 else "•" * len(v)
 templates.env.filters["fcfa"] = lambda n: f"{int(n):,}".replace(",", " ") + " FCFA"

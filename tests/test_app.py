@@ -165,7 +165,7 @@ def test_agent_cannot_use_admin_and_admin_manages_team(client):
     assert agent.get("/admin").status_code == 403
     assert agent.get("/admin/export/clients.csv").status_code == 403
     # agent désactivé : plus d'accès
-    uid = re.search(r"/admin/agents/(\d+)/statut", client.get("/admin/agents").text.split("awa@test.bf")[1]).group(1)
+    uid = re.search(r"/admin/agents/(\d+)/statut", client.get("/admin/agents").text.split("awa@test.bf")[-1]).group(1)
     client.post(f"/admin/agents/{uid}/statut", data={"csrf": tok})
     assert agent.get("/agent").status_code == 303
 
@@ -285,7 +285,7 @@ def test_blank_stickers_batch_activation_and_void(client):
     page = client.get(lot_url).text
     assert "Marché" in page and page.count("VF-") >= 5
     # planche PDF : n par page
-    for n in (6, 24):
+    for n in (6, 20):
         pdf = client.get(f"{lot_url}/planche.pdf?par_page={n}")
         assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
     assert not any(client.get(f"{lot_url}/planche.pdf?par_page=999").status_code != 200 for _ in [0])
@@ -400,3 +400,29 @@ def test_mobile_api_agents_only_activation(client):
     tok = csrf_of(client.get("/admin/agents").text)
     client.post(f"/admin/agents/{awa_id}/statut", data={"csrf": tok})
     assert api.get("/api/agent/me", headers=h).status_code == 401
+def test_agent_commission_stats_and_export(client):
+    from app.db import SessionLocal
+    from app.models import Sticker
+    from sqlalchemy import select
+    login(client)
+    awa, awa_id = _make_agent(client, "Awa Commission", "awa-com@test.bf")
+    tok = csrf_of(client.get("/admin/lots").text)
+    lot = client.post("/admin/lots", data={"csrf": tok, "quantity": "2", "agent_id": str(awa_id)}).headers["location"]
+    with SessionLocal() as db:
+        toks = [s.token for s in db.scalars(select(Sticker).where(Sticker.batch_id == int(lot.rsplit('/', 1)[1])).order_by(Sticker.id))]
+    for i, t in enumerate(toks):
+        url = f"/agent/activer/{t}"
+        assert awa.post(url, data=_activation_data(awa, url, f"70 77 00 0{i}")).status_code == 303
+    page = client.get("/admin/statistiques?commission=500")
+    assert page.status_code == 200 and "Awa Commission" in page.text
+    assert "1 000 FCFA" in page.text  # 2 activations x 500
+    detail = client.get(f"/admin/statistiques/{awa_id}?commission=500")
+    assert detail.status_code == 200 and "Issa Sawadogo" in detail.text
+    far = client.get("/admin/statistiques?du=2020-01-01&au=2020-01-31&commission=500")
+    assert far.status_code == 200 and "0 FCFA" in far.text
+    assert client.get("/admin/statistiques?du=pas-une-date&commission=abc").status_code == 200
+    csv = client.get("/admin/export/activations.csv")
+    assert csv.status_code == 200 and "Awa Commission" in csv.text and "VF-" in csv.text
+    # réservé à l'administrateur
+    assert awa.get("/admin/statistiques").status_code == 403
+    assert awa.get("/admin/export/activations.csv").status_code == 403

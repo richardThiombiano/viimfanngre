@@ -1,13 +1,13 @@
 import csv
 import io
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response, StreamingResponse
-from sqlalchemy import func, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
 
-from .. import services
+from .. import config, services
 from ..db import get_db
 from ..models import Batch, Customer, Payment, ScanLog, Sticker, User, now
 from ..sheet import DEFAULT_PER_PAGE, LAYOUTS, sticker_sheet
@@ -50,14 +50,16 @@ def dashboard(request: Request, user: User = Depends(require_admin),
                   board=board, scans=scans)
 
 
-@router.get("/agents", response_class=HTMLResponse)
-def agents(request: Request, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+def _team_context(db: Session) -> dict:
     rows = db.execute(
         select(User, func.count(Payment.id)).outerjoin(Payment, Payment.agent_id == User.id)
         .group_by(User.id).order_by(User.id)).all()
-    return render(request, "admin/agents.html", nav="agents", rows=rows, errors=[], f={})
-
-
+    stock = dict(db.execute(select(Batch.agent_id, func.count(Sticker.id)).join(Sticker, Sticker.batch_id == Batch.id)
+                            .where(Sticker.status == "stock").group_by(Batch.agent_id)).all())
+    return {"rows": rows, "stock": stock}
+@router.get("/agents", response_class=HTMLResponse)
+def agents(request: Request, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    return render(request, "admin/agents.html", nav="agents", errors=[], f={}, **_team_context(db))
 @router.post("/agents", response_class=HTMLResponse)
 async def create_agent(request: Request, user: User = Depends(require_admin),
                        db: Session = Depends(get_db)):
@@ -76,10 +78,7 @@ async def create_agent(request: Request, user: User = Depends(require_admin),
     if len(password) < 10:
         errors.append("Le mot de passe doit contenir au moins 10 caractères.")
     if errors:
-        rows = db.execute(select(User, func.count(Payment.id))
-                          .outerjoin(Payment, Payment.agent_id == User.id)
-                          .group_by(User.id).order_by(User.id)).all()
-        return render(request, "admin/agents.html", 422, nav="agents", rows=rows, errors=errors, f=f)
+        return render(request, "admin/agents.html", 422, nav="agents", errors=errors, f=f, **_team_context(db))
     db.add(User(password_hash=hash_password(password), **f))
     db.commit()
     return redirect("/admin/agents")
@@ -242,3 +241,75 @@ async def sticker_void(sid: int, user: User = Depends(require_admin), db: Sessio
         raise HTTPException(400, "Seul un autocollant en stock peut être annulé.")
     services.void_stickers(db, [st])
     return redirect(f"/admin/lots/{st.batch_id}")
+
+# --- statistiques et commissions des agents -----------------------------------
+def _iso(v: str) -> date | None:
+    try:
+        return date.fromisoformat(v)
+    except ValueError:
+        return None
+def _period(du: str, au: str) -> tuple[date, date]:
+    """Période choisie (jours inclus). Par défaut : du 1er du mois à aujourd'hui."""
+    today = now().date()
+    start, end = _iso(du) or today.replace(day=1), _iso(au) or today
+    return (start, end) if start <= end else (end, start)
+def _bounds(start: date, end: date) -> tuple[datetime, datetime]:
+    return datetime.combine(start, time.min), datetime.combine(end + timedelta(days=1), time.min)
+def _rate(raw: str) -> int:
+    try:
+        return max(0, min(int(raw), 1_000_000))
+    except (TypeError, ValueError):
+        return config.COMMISSION_FCFA
+def _presets() -> list[tuple[str, str, str]]:
+    t = now().date()
+    first = t.replace(day=1)
+    last_end = first - timedelta(days=1)
+    return [("Aujourd'hui", t.isoformat(), t.isoformat()),
+            ("7 derniers jours", (t - timedelta(days=6)).isoformat(), t.isoformat()),
+            ("Ce mois-ci", first.isoformat(), t.isoformat()),
+            ("Mois dernier", last_end.replace(day=1).isoformat(), last_end.isoformat())]
+@router.get("/statistiques", response_class=HTMLResponse)
+def agent_stats(request: Request, du: str = "", au: str = "", commission: str = "",
+                user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    start, end = _period(du, au)
+    lo, hi = _bounds(start, end)
+    rate = _rate(commission)
+    cash = func.coalesce(func.sum(case((Payment.method == "especes", Payment.amount), else_=0)), 0)
+    momo = func.coalesce(func.sum(case((Payment.method == "mobile_money", Payment.amount), else_=0)), 0)
+    rows = db.execute(
+        select(User, func.count(Payment.id), cash, momo)
+        .outerjoin(Payment, (Payment.agent_id == User.id) & (Payment.created_at >= lo) & (Payment.created_at < hi))
+        .group_by(User.id).having(or_(User.role == "agent", func.count(Payment.id) > 0))
+        .order_by(func.count(Payment.id).desc(), User.name)).all()
+    totals = {"n": sum(r[1] for r in rows), "cash": sum(r[2] for r in rows), "momo": sum(r[3] for r in rows)}
+    return render(request, "admin/stats.html", nav="stats", rows=rows, totals=totals, rate=rate,
+                  du=start.isoformat(), au=end.isoformat(), presets=_presets())
+def _activations(db: Session, lo: datetime, hi: datetime, uid: int | None = None):
+    stmt = (select(Payment, Customer).join(Customer, Customer.id == Payment.customer_id)
+            .where(Payment.created_at >= lo, Payment.created_at < hi).order_by(Payment.id.desc()))
+    if uid is not None:
+        stmt = stmt.where(Payment.agent_id == uid)
+    return db.execute(stmt).all()
+@router.get("/statistiques/{uid}", response_class=HTMLResponse)
+def agent_stats_detail(uid: int, request: Request, du: str = "", au: str = "", commission: str = "",
+                       user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    agent = _agent(db, uid)
+    start, end = _period(du, au)
+    rows = _activations(db, *_bounds(start, end), uid=uid)
+    total = sum(p.amount for p, _ in rows)
+    return render(request, "admin/stats_detail.html", nav="stats", agent=agent, rows=rows, total=total,
+                  rate=_rate(commission), du=start.isoformat(), au=end.isoformat())
+@router.get("/export/activations.csv")
+def export_activations(du: str = "", au: str = "", user: User = Depends(require_admin),
+                       db: Session = Depends(get_db)):
+    start, end = _period(du, au)
+    safe = services.csv_safe
+    rows = []
+    for p, c in _activations(db, *_bounds(start, end)):
+        st = c.sticker
+        rows.append([p.created_at.isoformat(sep=" ", timespec="minutes"), safe(p.agent.name) if p.agent else "",
+                     safe(p.agent.point_of_sale) if p.agent else "", safe(c.full_name), st.code if st else "",
+                     p.amount, services.PAYMENT_METHODS.get(p.method, p.method),
+                     services.PAYMENT_PROVIDERS.get(p.provider, ""), safe(p.reference)])
+    return _csv(f"activations-{start}-{end}.csv", ["date", "agent", "point_de_vente", "client", "autocollant",
+                                                   "montant_fcfa", "mode", "operateur", "reference"], rows)
