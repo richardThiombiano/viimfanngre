@@ -2,11 +2,39 @@
 {% from "_icons.html" import icon, badge %}
 {% block title %}Journal des scans{% endblock %}
 {% block content %}
-<div class="page-head"><div><div class="stripe"></div><h1>Journal des scans</h1><p>Les 200 derniers scans. Un usage anormal (beaucoup de scans sur un même autocollant) se repère ici.</p></div>
-  <a class="btn" href="/admin/export/scans.csv">{{ icon('download') }} Exporter (CSV)</a></div>
+{% set parts = (['du=' ~ du] if du else []) + (['au=' ~ au] if au else []) %}
+{% set qs = parts|join('&') %}
+{% set base = '/admin/scans?' ~ (qs ~ '&' if qs else '') %}
+<div class="page-head"><div><div class="stripe"></div><h1>Journal des scans</h1><p>{% if du and au %}Scans du {{ du|isofr }} au {{ au|isofr }}.{% elif du %}Scans depuis le {{ du|isofr }}.{% elif au %}Scans jusqu'au {{ au|isofr }}.{% else %}Tous les scans, du plus récent au plus ancien.{% endif %} Un usage anormal (beaucoup de scans sur un même autocollant) se repère ici.</p></div>
+  <a class="btn" href="/admin/export/scans.csv{{ '?' ~ qs if qs }}">{{ icon('download') }} Exporter{{ ' la période' if qs }} (CSV)</a></div>
+<div class="card filter">
+  <form method="get" class="filter-form">
+    <div class="field"><label for="du">Du</label><input class="input" type="date" id="du" name="du" value="{{ du }}"></div>
+    <div class="field"><label for="au">Au</label><input class="input" type="date" id="au" name="au" value="{{ au }}"></div>
+    <button class="btn primary">Afficher</button>
+    {% if du or au %}<a class="btn" href="/admin/scans">Réinitialiser</a>{% endif %}
+  </form>
+  <div class="presets">{% for label, a, b in presets %}<a class="chip-link {{ 'on' if a == du and b == au }}" href="/admin/scans{{ '?du=' ~ a ~ '&au=' ~ b if a }}">{{ label }}</a>{% endfor %}</div>
+</div>
+<div class="grid g3" style="margin-top:18px">
+  <div class="card stat"><div class="ico">{{ icon('eye') }}</div><div><b>{{ total }}</b><span>Scans</span></div></div>
+  <div class="card stat"><div class="ico yellow">{{ icon('check') }}</div><div><b>{{ by_result.get('ok', 0) }}</b><span>Scans réussis</span></div></div>
+  <div class="card stat"><div class="ico red">{{ icon('alert') }}</div><div><b>{{ by_result.get('inactive', 0) }}</b><span>Autocollants inactifs</span></div></div>
+</div>
 <div class="card">
   {% if logs %}<div class="table-wrap"><table><thead><tr><th>Date</th><th>Autocollant</th><th>Client</th><th>Résultat</th></tr></thead>
   <tbody>{% for l in logs %}<tr><td>{{ l.at|fdate }}</td><td class="mono">{{ l.sticker.code }}</td><td>{{ names.get(l.sticker.customer_id, '—') }}</td><td>{{ badge(l.result) }}</td></tr>{% endfor %}</tbody></table></div>
-  {% else %}<div class="empty">{{ icon('eye') }}<p>Aucun scan enregistré.</p></div>{% endif %}
+  {% if pages > 1 %}
+  {% set first = (page - 1) * page_size + 1 %}
+  <nav class="pager" aria-label="Pagination">
+    <span class="muted small">{{ first }} à {{ [page * page_size, total]|min }} sur {{ total }}</span>
+    <div class="pages">
+      {% if page > 1 %}<a class="btn sm" href="{{ base }}page={{ page - 1 }}">{{ icon('left') }} Précédent</a>{% endif %}
+      {% for n in range(1, pages + 1) %}{% if n == 1 or n == pages or (n - page)|abs <= 1 %}<a class="pg {{ 'on' if n == page }}" {{ 'aria-current=page' if n == page }} href="{{ base }}page={{ n }}">{{ n }}</a>{% elif (n - page)|abs == 2 %}<span class="dots">…</span>{% endif %}{% endfor %}
+      {% if page < pages %}<a class="btn sm" href="{{ base }}page={{ page + 1 }}">Suivant {{ icon('right') }}</a>{% endif %}
+    </div>
+  </nav>
+  {% endif %}
+  {% else %}<div class="empty">{{ icon('eye') }}<p>{{ 'Aucun scan sur cette période.' if du or au else 'Aucun scan enregistré.' }}</p></div>{% endif %}
 </div>
 {% endblock %}

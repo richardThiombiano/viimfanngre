@@ -43,13 +43,14 @@ def dashboard(request: Request, user: User = Depends(require_agent),
                   month=count(month), total=total, recent=recent, in_stock=in_stock)
 
 
+CLIENTS_PER_PAGE = 25
 @router.get("/clients", response_class=HTMLResponse)
-def clients(request: Request, q: str = "", user: User = Depends(require_agent),
+def clients(request: Request, q: str = "", page: int = 1, user: User = Depends(require_agent),
             db: Session = Depends(get_db)):
-    return render(request, "agent/clients.html", nav="clients", q=q,
-                  customers=services.find_customers(db, q))
-
-
+    rows, total, page = services.search_customers(db, q, page, CLIENTS_PER_PAGE)
+    pages = max(1, -(-total // CLIENTS_PER_PAGE))
+    return render(request, "agent/clients.html", nav="clients", q=q, customers=rows, total=total,
+                  page=page, pages=pages, page_size=CLIENTS_PER_PAGE)
 @router.get("/clients/nouveau", response_class=HTMLResponse)
 def new_client(request: Request, user: User = Depends(require_agent)):
     return render(request, "agent/new.html", nav="new", errors=[], f={}, contacts=[], pay={}, stock=None)
@@ -94,9 +95,10 @@ def _check_activation(user: User, st: Sticker) -> None:
         raise HTTPException(400, "Cet autocollant est déjà activé ou a été annulé.")
     if not services.can_activate(user, st):
         raise HTTPException(403, "Cet autocollant est confié à un autre agent.")
+PAGE_SIZE = 25
 @router.get("/stock", response_class=HTMLResponse)
-def stock(request: Request, agent: str = "", user: User = Depends(require_agent),
-          db: Session = Depends(get_db)):
+def stock(request: Request, agent: str = "", onglet: str = "activer", page: int = 1,
+          user: User = Depends(require_agent), db: Session = Depends(get_db)):
     """Agent : son propre stock. Administrateur : vue globale de tous les agents (filtrable)."""
     focus = int(agent) if user.is_admin and agent.isdigit() else None
     if not user.is_admin:
@@ -105,22 +107,32 @@ def stock(request: Request, agent: str = "", user: User = Depends(require_agent)
         scope = [Sticker.batch.has(agent_id=focus)] if focus else [Sticker.batch_id.is_not(None)]
     counts = dict(db.execute(select(Sticker.status, func.count(Sticker.id)).where(*scope)
                              .group_by(Sticker.status)).all())
-    items = list(db.scalars(select(Sticker).where(*scope, Sticker.status == "stock")
-                            .order_by(Sticker.id).limit(100)))
-    done = db.execute(select(Sticker, Customer).join(Customer, Customer.id == Sticker.customer_id)
-                      .where(*scope, Sticker.activated_at.is_not(None))
-                      .order_by(Sticker.activated_at.desc()).limit(50)).all()
-    summary, team = [], []
+    tab = onglet if onglet in ("activer", "actives") else "activer"
+    if tab == "activer":
+        where = [*scope, Sticker.status == "stock"]
+        total = counts.get("stock", 0)
+        stmt = select(Sticker).where(*where).order_by(Sticker.id)
+    else:
+        where = [*scope, Sticker.activated_at.is_not(None)]
+        total = db.scalar(select(func.count(Sticker.id)).where(*where)) or 0
+        stmt = (select(Sticker, Customer).join(Customer, Customer.id == Sticker.customer_id)
+                .where(*where).order_by(Sticker.activated_at.desc(), Sticker.id.desc()))
+    pages = max(1, -(-total // PAGE_SIZE))
+    page = min(max(page, 1), pages)
+    stmt = stmt.limit(PAGE_SIZE).offset((page - 1) * PAGE_SIZE)
+    rows = list(db.scalars(stmt)) if tab == "activer" else db.execute(stmt).all()
+    n_activated = counts.get("active", 0) + counts.get("disabled", 0) + counts.get("replaced", 0)
+    summary = []
     if user.is_admin:
         per: dict[int, dict[str, int]] = {}
         for aid, status, n in db.execute(select(Batch.agent_id, Sticker.status, func.count(Sticker.id))
                                          .join(Sticker, Sticker.batch_id == Batch.id)
                                          .group_by(Batch.agent_id, Sticker.status)):
             per.setdefault(aid, {})[status] = n
-        team = list(db.scalars(select(User).where(User.id.in_(per)).order_by(User.name)))
-        summary = [(u, per[u.id]) for u in team]
-    return render(request, "agent/stock.html", nav="stock", counts=counts, items=items, done=done,
-                  summary=summary, focus=focus)
+        summary = [(u, per[u.id]) for u in db.scalars(select(User).where(User.id.in_(per)).order_by(User.name))]
+    return render(request, "agent/stock.html", nav="stock", counts=counts, summary=summary, focus=focus,
+                  tab=tab, rows=rows, total=total, page=page, pages=pages, page_size=PAGE_SIZE,
+                  n_activated=n_activated)
 @router.get("/activer/{token}", response_class=HTMLResponse)
 def activate_page(token: str, request: Request, user: User = Depends(require_agent),
                   db: Session = Depends(get_db)):

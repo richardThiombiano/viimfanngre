@@ -10,7 +10,7 @@ from starlette.exceptions import HTTPException
 from . import config
 from .db import Base, SessionLocal, engine
 from .models import Sticker, User
-from .routers import admin, agent, api, public
+from .routers import admin, agent, api, public, stats
 from .security import hash_password
 from .web import NeedLogin, redirect, render
 
@@ -81,6 +81,7 @@ app.include_router(public.router)
 app.include_router(agent.router)
 app.include_router(admin.router)
 app.include_router(api.router)
+app.include_router(stats.router)
 
 
 @app.middleware("http")

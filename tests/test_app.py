@@ -308,7 +308,8 @@ def test_blank_stickers_batch_activation_and_void(client):
     assert r.status_code == 303 and r.headers["location"].endswith("/remise")
     assert "Autocollant" in awa.get(r.headers["location"]).text
     stock_page = awa.get("/agent/stock").text
-    assert "Activés" in stock_page and "Issa Sawadogo" in stock_page and "Mon stock" in stock_page
+    assert "Activés" in stock_page and "Mon stock" in stock_page
+    assert "Issa Sawadogo" in awa.get("/agent/stock?onglet=actives").text
     scan = anon.get(f"/s/{toks[0]}")
     assert "Issa Sawadogo" in scan.text and "Aminata" in scan.text
     # déjà activé : plus activable
@@ -413,17 +414,21 @@ def test_agent_commission_stats_and_export(client):
     for i, t in enumerate(toks):
         url = f"/agent/activer/{t}"
         assert awa.post(url, data=_activation_data(awa, url, f"70 77 00 0{i}")).status_code == 303
-    page = client.get("/admin/statistiques?commission=500")
+    from app import config
+    config.COMMISSION_FCFA = 500
+    page = client.get("/admin/statistiques?commission=9999")  # le paramètre n'a plus d'effet
     assert page.status_code == 200 and "Awa Commission" in page.text
-    assert "1 000 FCFA" in page.text  # 2 activations x 500
-    detail = client.get(f"/admin/statistiques/{awa_id}?commission=500")
+    assert "1 000 FCFA" in page.text and 'name="commission"' not in page.text  # 2 activations x 500, tarif non modifiable
+    detail = client.get(f"/admin/statistiques/{awa_id}")
     assert detail.status_code == 200 and "Issa Sawadogo" in detail.text
-    far = client.get("/admin/statistiques?du=2020-01-01&au=2020-01-31&commission=500")
+    far = client.get("/admin/statistiques?du=2020-01-01&au=2020-01-31")
     assert far.status_code == 200 and "0 FCFA" in far.text
-    assert client.get("/admin/statistiques?du=pas-une-date&commission=abc").status_code == 200
+    assert client.get("/admin/statistiques?du=pas-une-date").status_code == 200
     csv = client.get("/admin/export/activations.csv")
     assert csv.status_code == 200 and "Awa Commission" in csv.text and "VF-" in csv.text
     # réservé à l'administrateur
+    config.COMMISSION_FCFA = 0
+    assert "Aucune commission n'est définie" in client.get("/admin/statistiques").text
     assert awa.get("/admin/statistiques").status_code == 403
     assert awa.get("/admin/export/activations.csv").status_code == 403
 def test_global_stock_view_admin_only(client):
@@ -445,7 +450,8 @@ def test_global_stock_view_admin_only(client):
     # administrateur : vue globale avec les deux agents et « Activé par »
     page = client.get("/agent/stock").text
     assert "Stock global" in page and "Awa Globale" in page and "Moussa Globale" in page
-    assert "Activé par" in page and "Issa Sawadogo" in page
+    assert "Activé par" in client.get("/agent/stock?onglet=actives").text
+    assert "Issa Sawadogo" in client.get("/agent/stock?onglet=actives").text and "Issa Sawadogo" not in page
     # filtre par agent
     only = client.get(f"/agent/stock?agent={moussa_id}").text
     assert page.count("/agent/activer/") > only.count("/agent/activer/") == 2
@@ -454,3 +460,110 @@ def test_global_stock_view_admin_only(client):
     mine = awa.get(f"/agent/stock?agent={moussa_id}").text
     assert "Moussa Globale" not in mine and "Par agent" not in mine and "Mon stock" in mine
     assert mine.count("/agent/activer/") == 2  # 3 autocollants moins 1 activé
+def test_stock_tabs_and_pagination(client):
+    login(client)
+    _, agent_id = _make_agent(client, "Awa Pages", "awa-pages@test.bf")
+    tok = csrf_of(client.get("/admin/lots").text)
+    client.post("/admin/lots", data={"csrf": tok, "quantity": "60", "agent_id": str(agent_id)})
+    p1 = client.get(f"/agent/stock?agent={agent_id}").text
+    assert p1.count("/agent/activer/") == 25 and "1 à 25 sur 60" in p1
+    p3 = client.get(f"/agent/stock?agent={agent_id}&page=3").text
+    assert p3.count("/agent/activer/") == 10 and "51 à 60 sur 60" in p3
+    assert client.get(f"/agent/stock?agent={agent_id}&page=999").text.count("/agent/activer/") == 10  # page bornée
+    assert client.get("/agent/stock?page=-4&onglet=nimporte").status_code == 200
+    assert "Aucun autocollant activé" in client.get(f"/agent/stock?agent={agent_id}&onglet=actives").text
+def test_scan_journal_date_filter_pagination_and_export(client):
+    from datetime import datetime, timedelta
+    from app.db import SessionLocal
+    from app.models import ScanLog, Sticker
+    from sqlalchemy import select
+    login(client)
+    customer_form(client, phone="66 00 00 77")
+    total_of = lambda url: int(re.search(r"<b>(\d+)</b><span>Scans</span>", client.get(url).text).group(1))
+    today = datetime.utcnow().date().isoformat()
+    before_all, before_today = total_of("/admin/scans"), total_of(f"/admin/scans?du={today}&au={today}")
+    with SessionLocal() as db:
+        st = db.scalar(select(Sticker).order_by(Sticker.id.desc()))
+        now_ = datetime.utcnow()
+        for days_ago in [0] * 3 + [400] * 55:  # 3 scans d'aujourd'hui, 55 très anciens
+            db.add(ScanLog(sticker_id=st.id, result="ok", at=now_ - timedelta(days=days_ago)))
+        db.commit()
+    total = before_all + 58
+    assert total_of("/admin/scans") == total
+    assert f"1 à 50 sur {total}" in client.get("/admin/scans").text
+    assert f"51 à {min(100, total)} sur {total}" in client.get("/admin/scans?page=2").text
+    assert total_of(f"/admin/scans?du={today}&au={today}") == before_today + 3
+    assert total_of(f"/admin/scans?du={today}") == before_today + 3  # période ouverte à droite
+    old = (now_ - timedelta(days=401)).date().isoformat()
+    older = (now_ - timedelta(days=399)).date().isoformat()
+    assert total_of(f"/admin/scans?du={old}&au={older}") == 55
+    assert total_of(f"/admin/scans?du={older}&au={old}") == 55  # dates inversées : corrigées
+    assert "Aucun scan sur cette période" in client.get("/admin/scans?du=2001-01-01&au=2001-01-31").text
+    assert client.get("/admin/scans?du=nimporte&au=quoi&page=-3").status_code == 200  # dates invalides ignorées
+    lines = lambda url: len(client.get(url).text.strip().splitlines())
+    assert lines(f"/admin/export/scans.csv?du={old}&au={older}") == 1 + 55  # en-tête + 55 scans
+    assert lines("/admin/export/scans.csv") == 1 + total
+def test_clients_pagination_and_search(client):
+    login(client)
+    from app.db import SessionLocal
+    from app.models import Customer, Sticker
+    from app.security import new_token
+    with SessionLocal() as db:
+        for i in range(60):
+            c = Customer(first_name="Pagine", last_name=f"Numero{i:02d}", phone=f"+22655{i:06d}")
+            c.stickers.append(Sticker(token=new_token(), status="active"))
+            db.add(c)
+        db.commit()
+    first = client.get("/agent/clients?q=Pagine").text
+    assert "60 résultats" in first and "1 à 25 sur 60" in first and first.count("Numero") == 25
+    assert "Numero59" in first and "Numero35" in first and "Numero34" not in first  # plus récents d'abord
+    p3 = client.get("/agent/clients?q=Pagine&page=3").text
+    assert "51 à 60 sur 60" in p3 and p3.count("Numero") == 10 and "q=Pagine&amp;page=2" in p3  # recherche conservée
+    assert client.get("/agent/clients?q=Pagine&page=999").text.count("Numero") == 10  # page bornée
+    assert client.get("/agent/clients?page=-5").status_code == 200
+    assert "Numero07" in client.get("/agent/clients?q=Numero07").text
+    assert "Aucun client trouvé" in client.get("/agent/clients?q=zzzintrouvable").text
+def test_agent_statistics_global_and_per_agent(client):
+    from app.db import SessionLocal
+    from app.models import Sticker
+    from sqlalchemy import select
+    login(client)
+    awa, awa_id = _make_agent(client, "Awa Stats", "awa-stats@test.bf")
+    _, mou_id = _make_agent(client, "Moussa Stats", "moussa-stats@test.bf")
+    tok = csrf_of(client.get("/admin/lots").text)
+    lot = client.post("/admin/lots", data={"csrf": tok, "quantity": "3", "agent_id": str(awa_id)}).headers["location"]
+    with SessionLocal() as db:
+        toks = [s.token for s in db.scalars(select(Sticker).where(Sticker.batch_id == int(lot.rsplit('/', 1)[1])).order_by(Sticker.id))]
+    for i, t in enumerate(toks[:2]):
+        url = f"/agent/activer/{t}"
+        assert awa.post(url, data=_activation_data(awa, url, f"70 99 00 0{i}")).status_code == 303
+    page = client.get("/admin/stats-agents")
+    assert page.status_code == 200 and "Tous les agents" in page.text
+    assert "Awa Stats" in page.text and "Moussa Stats" in page.text      # classement : actif et sans activation
+    assert "Classement des agents" in page.text and "Stock des lots" in page.text
+    one = client.get(f"/admin/stats-agents?agent={awa_id}").text
+    assert "Awa Stats · du" in one and re.search(r"classé \d+(er|e) sur \d+", one)
+    assert "des autocollants remis sont activés" in one and "2 sur 3" in one                    # 2 activés sur 3 remis
+    none = client.get(f"/admin/stats-agents?agent={mou_id}").text
+    assert "Aucune activation sur cette période" in none
+    old = client.get("/admin/stats-agents?du=2001-01-01&au=2001-12-31")                         # regroupé par mois
+    assert old.status_code == 200 and "par mois" in old.text
+    assert client.get("/admin/stats-agents?du=zzz&au=yyy&agent=abc").status_code == 200       # entrées invalides ignorées
+    assert client.get("/admin/stats-agents?agent=999999").status_code == 200
+    assert awa.get("/admin/stats-agents").status_code == 403                                  # réservé à l'administrateur
+def test_agent_statistics_counts_active_days_correctly(client):
+    from datetime import datetime, timedelta
+    from app.db import SessionLocal
+    from app.models import Customer, Payment
+    login(client)
+    _, aid = _make_agent(client, "Awa Jours", "awa-jours@test.bf")
+    base = datetime(2031, 3, 10, 9, 30)
+    with SessionLocal() as db:
+        for i, day in enumerate([0, 0, 2, 5]):  # 4 activations sur 3 jours différents
+            c = Customer(first_name="J", last_name=str(i), phone=f"+226711000{i:02d}", created_by=aid)
+            c.payments.append(Payment(amount=2000, method="especes", agent_id=aid, created_at=base + timedelta(days=day, hours=i)))
+            db.add(c)
+        db.commit()
+    page = client.get(f"/admin/stats-agents?agent={aid}&du=2031-03-01&au=2031-03-31").text
+    assert "actif 3 j sur 31" in page
+    assert "<b>4</b><span>Activations" in page

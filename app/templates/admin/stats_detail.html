@@ -4,7 +4,7 @@
 {% block content %}
 <div class="page-head">
   <div><div class="stripe"></div><h1>{{ agent.name }}</h1><p>{{ agent.point_of_sale or 'Agent' }} · du {{ du|isofr }} au {{ au|isofr }}</p></div>
-  <a class="btn" href="/admin/statistiques?du={{ du }}&au={{ au }}&commission={{ rate }}">{{ icon('left') }} Retour</a>
+  <a class="btn" href="/admin/statistiques?du={{ du }}&au={{ au }}">{{ icon('left') }} Retour</a>
 </div>
 <div class="grid g3">
   <div class="card stat"><div class="ico">{{ icon('qr') }}</div><div><b>{{ rows|length }}</b><span>Activations</span></div></div>

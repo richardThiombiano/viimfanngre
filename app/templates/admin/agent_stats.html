@@ -1,0 +1,82 @@
+{% extends "app_base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Statistiques des agents{% endblock %}
+{% macro delta(d) %}{% if d.dir == 'up' %}<span class="delta up">▲ +{{ d.pct }} %</span>{% elif d.dir == 'down' %}<span class="delta down">▼ {{ d.pct }} %</span>{% elif d.dir == 'new' %}<span class="delta up">Nouveau</span>{% else %}<span class="delta flat">= stable</span>{% endif %}{% endmacro %}
+{% macro hbars(items, unit='') %}{% if items %}<ul class="hbars">{% for x in items %}<li><span class="lb">{{ x.label }}</span><span class="track"><i style="width:{{ x.pct if x.pct is defined else x.h }}%"></i></span><b>{{ x.n }}{{ unit }}{% if x.pct is defined %} <em>{{ x.pct }} %</em>{% endif %}</b></li>{% endfor %}</ul>{% else %}<div class="empty small"><p>Aucune donnée sur la période.</p></div>{% endif %}{% endmacro %}
+{% block content %}
+{% set who = focus_user.name if focus_user else 'Tous les agents' %}
+<div class="page-head">
+  <div><div class="stripe"></div><h1>Statistiques des agents</h1><p>{{ who }} · du {{ du|isofr }} au {{ au|isofr }}</p></div>
+  <a class="btn" href="/admin/statistiques?du={{ du }}&au={{ au }}">{{ icon('cash') }} Voir les commissions</a>
+</div>
+<div class="card filter">
+  <form method="get" class="filter-form">
+    <div class="field"><label for="du">Du</label><input class="input" type="date" id="du" name="du" value="{{ du }}"></div>
+    <div class="field"><label for="au">Au</label><input class="input" type="date" id="au" name="au" value="{{ au }}"></div>
+    <div class="field"><label for="agent">Agent</label><select class="input" id="agent" name="agent"><option value="">Tous les agents</option>{% for u in team %}<option value="{{ u.id }}" {{ 'selected' if focus == u.id }}>{{ u.name }}{{ ' (désactivé)' if not u.active }}</option>{% endfor %}</select></div>
+    <button class="btn primary">Afficher</button>
+  </form>
+  <div class="presets">{% for label, a, b in presets %}<a class="chip-link {{ 'on' if a == du and b == au }}" href="/admin/stats-agents?du={{ a }}&au={{ b }}{{ '&agent=' ~ focus if focus }}">{{ label }}</a>{% endfor %}</div>
+</div>
+
+<div class="grid g3" style="margin-top:18px">
+  <div class="card stat"><div class="ico">{{ icon('qr') }}</div><div><b>{{ kpi.n }}</b><span>Activations {{ delta(kpi.delta) }}</span></div></div>
+  <div class="card stat"><div class="ico yellow">{{ icon('cash') }}</div><div><b>{{ '{:,}'.format(kpi.amount).replace(',', ' ') }}</b><span>FCFA encaissés · {{ '{:,}'.format(kpi.cash).replace(',', ' ') }} en espèces</span></div></div>
+  <div class="card stat"><div class="ico">{{ icon('chart') }}</div><div><b>{{ kpi.per_day|string|replace('.', ',') }}</b><span>activations / jour · actif {{ kpi.active_days }} j sur {{ kpi.days }}</span></div></div>
+  <div class="card stat"><div class="ico red">{{ icon('check') }}</div><div><b>{{ kpi.best.n if kpi.best else '—' }}</b><span>{% if kpi.best %}meilleur {{ 'jour' if grain == 'par jour' else 'mois' }} : {{ kpi.best.label }}{% else %}meilleur jour{% endif %}</span></div></div>
+  <div class="card stat"><div class="ico">{{ icon('refresh') }}</div><div><b>{% if kpi.avg_delay is not none %}{{ kpi.avg_delay|string|replace('.', ',') }} j{% else %}—{% endif %}</b><span>délai moyen entre la remise du lot et l'activation</span></div></div>
+  <div class="card stat"><div class="ico yellow">{{ icon('eye') }}</div><div><b style="font-size:20px">{{ kpi.last|fdate if kpi.last else '—' }}</b><span>dernière activation{% if focus and rank_of %} · classé {{ rank_of }}{{ 'er' if rank_of == 1 else 'e' }} sur {{ n_ranked }}{% endif %}</span></div></div>
+</div>
+<p class="muted small" style="margin:12px 4px 18px">Évolution calculée par rapport à la période précédente de même durée ({{ prev_range[0]|string|isofr }} au {{ prev_range[1]|string|isofr }}). Une activation = un client enregistré avec un paiement par l'agent.</p>
+
+<div class="card">
+  <div class="card-head"><div><h2>Activations {{ grain }}</h2><p class="muted small">{{ who }}</p></div></div>
+  {% if kpi.n %}<div class="bars {{ 'dense' if series|length > 16 }} {{ 'xdense' if series|length > 31 }}">{% for b in series %}<div class="bar" title="{{ b.label }} : {{ b.n }}"><b>{{ b.n if b.n }}</b><i class="{{ 'zero' if not b.n }}" style="height:{{ b.h }}%"></i><span>{{ b.label }}</span></div>{% endfor %}</div>
+  {% else %}<div class="empty">{{ icon('chart') }}<p>Aucune activation sur cette période.</p></div>{% endif %}
+</div>
+
+<div class="grid g2" style="margin-top:18px">
+  <div class="card" style="margin-top:0"><div class="card-head"><h2>Jours de la semaine</h2></div>{{ hbars(weekday) }}</div>
+  <div class="card" style="margin-top:0"><div class="card-head"><h2>Heures d'activation</h2><span class="muted small">de 6 h à 22 h</span></div>
+    {% if kpi.n %}<div class="bars dense">{% for b in hours %}<div class="bar" title="{{ b.label }} : {{ b.n }}"><b>{{ b.n if b.n }}</b><i class="{{ 'zero' if not b.n }}" style="height:{{ b.h }}%"></i><span>{{ b.label }}</span></div>{% endfor %}</div>{% else %}<div class="empty small"><p>Aucune donnée sur la période.</p></div>{% endif %}</div>
+</div>
+
+<div class="grid g3" style="margin-top:18px">
+  <div class="card" style="margin-top:0"><div class="card-head"><h2>Paiements</h2></div>
+    {{ hbars(methods) }}{% if providers %}<h3 class="sub-h">Opérateurs Mobile Money</h3>{{ hbars(providers) }}{% endif %}
+    {% if kpi.n %}<p class="muted small" style="margin-top:12px">Montant moyen par activation : <b>{{ kpi.ticket|fcfa }}</b></p>{% endif %}</div>
+  <div class="card" style="margin-top:0"><div class="card-head"><h2>Âge des clients</h2></div>{{ hbars(ages) }}</div>
+  <div class="card" style="margin-top:0"><div class="card-head"><h2>Qualité des fiches</h2></div>
+    {% if kpi.n %}<ul class="hbars">{% for label, p in quality %}<li><span class="lb">{{ label }}</span><span class="track"><i class="{{ 'good' if p >= 80 else 'mid' if p >= 50 else 'low' }}" style="width:{{ p }}%"></i></span><b>{{ p }} %</b></li>{% endfor %}</ul>
+    <p class="muted small" style="margin-top:12px">Contacts d'urgence par fiche : <b>{{ kpi.avg_contacts|string|replace('.', ',') }}</b> en moyenne. Plus une fiche est complète, plus elle aide les secours.</p>
+    {% else %}<div class="empty small"><p>Aucune donnée sur la période.</p></div>{% endif %}</div>
+</div>
+
+<div class="card" style="margin-top:18px">
+  <div>
+    <div class="card-head"><div><h2>Classement des agents</h2><p class="muted small">Sur la période choisie</p></div></div>
+    {% if ranked or silent %}<div class="table-wrap"><table>
+      <thead><tr><th>#</th><th>Agent</th><th class="num">Activations</th><th class="num">Part</th><th class="num">Évolution</th><th class="num">Encaissé</th><th class="num">Jours actifs</th><th></th></tr></thead>
+      <tbody>{% for u, v, d, share in ranked %}<tr class="{{ 'row-on' if focus == u.id }}">
+        <td class="muted">{{ loop.index }}</td>
+        <td><div class="who"><span class="avatar av{{ u.id % 5 }}" style="color:#fff">{{ u.name|initials }}</span><div><b>{{ u.name }}</b><span>{{ u.point_of_sale or '—' }}</span></div></div></td>
+        <td class="num"><b>{{ v.n }}</b></td><td class="num">{{ share }} %</td><td class="num">{{ delta(d) }}</td><td class="num">{{ v.amount|fcfa }}</td><td class="num">{{ v.days }}</td>
+        <td style="text-align:right"><a class="btn sm" href="/admin/stats-agents?du={{ du }}&au={{ au }}&agent={{ u.id }}">Détail</a></td></tr>{% endfor %}
+        {% for u in silent %}<tr class="{{ 'row-on' if focus == u.id }}"><td class="muted">—</td>
+        <td><div class="who"><span class="avatar av{{ u.id % 5 }}" style="color:#fff">{{ u.name|initials }}</span><div><b>{{ u.name }}</b><span>{{ u.point_of_sale or '—' }}</span></div></div></td>
+        <td class="num"><b>0</b></td><td class="num">0 %</td><td class="num"><span class="delta flat">—</span></td><td class="num">0 FCFA</td><td class="num">0</td><td></td></tr>{% endfor %}</tbody>
+    </table></div>{% else %}<div class="empty"><p>Aucun agent.</p></div>{% endif %}
+  </div>
+</div>
+<div class="card">
+  <div>
+    <div class="card-head"><div><h2>Stock des lots</h2><p class="muted small">État actuel · {{ who }}</p></div></div>
+    <ul class="hbars">
+      <li><span class="lb">En stock</span><span class="track"><i style="width:{{ (stock.get('stock', 0) / handed_out * 100)|round|int if handed_out else 0 }}%"></i></span><b>{{ stock.get('stock', 0) }}</b></li>
+      <li><span class="lb">Activés</span><span class="track"><i class="good" style="width:{{ rate or 0 }}%"></i></span><b>{{ activated_total }}</b></li>
+      <li><span class="lb">Annulés</span><span class="track"><i class="low" style="width:0"></i></span><b>{{ stock.get('void', 0) }}</b></li>
+    </ul>
+    <p style="margin-top:14px">{% if rate is not none %}<b style="font-size:26px;color:var(--ink)">{{ rate }} %</b> <span class="muted">des autocollants remis sont activés ({{ activated_total }} sur {{ handed_out }}).</span>{% else %}<span class="muted">Aucun lot remis.</span>{% endif %}</p>
+  </div>
+</div>
+{% endblock %}

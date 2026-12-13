@@ -2,7 +2,7 @@
 {% from "_icons.html" import icon %}
 {% block title %}Commissions{% endblock %}
 {% block content %}
-{% set q = 'du=' ~ du ~ '&au=' ~ au ~ '&commission=' ~ rate %}
+{% set q = 'du=' ~ du ~ '&au=' ~ au %}
 <div class="page-head">
   <div><div class="stripe"></div><h1>Commissions des agents</h1><p>Activations d'autocollants du {{ du|isofr }} au {{ au|isofr }}, par agent.</p></div>
   <a class="btn" href="/admin/export/activations.csv?du={{ du }}&au={{ au }}">{{ icon('download') }} Exporter les activations (CSV)</a>
@@ -11,10 +11,11 @@
   <form method="get" class="filter-form">
     <div class="field"><label for="du">Du</label><input class="input" type="date" id="du" name="du" value="{{ du }}"></div>
     <div class="field"><label for="au">Au</label><input class="input" type="date" id="au" name="au" value="{{ au }}"></div>
-    <div class="field"><label for="commission">Commission par activation (FCFA)</label><input class="input" type="number" id="commission" name="commission" min="0" max="1000000" step="50" value="{{ rate }}"></div>
     <button class="btn primary">Afficher</button>
+    <div class="rate" title="Fixée par la configuration du serveur"><span>Commission par activation</span><b>{{ rate|fcfa }}</b></div>
   </form>
-  <div class="presets">{% for label, a, b in presets %}<a class="chip-link {{ 'on' if a == du and b == au }}" href="/admin/statistiques?du={{ a }}&au={{ b }}&commission={{ rate }}">{{ label }}</a>{% endfor %}</div>
+  {% if not rate %}<div class="alert info" style="margin-top:14px">{{ icon('alert') }}<div>Aucune commission n'est définie : les montants de commission restent à 0. Renseignez <code>COMMISSION_FCFA</code> dans <code>.env.production</code> puis relancez l'application.</div></div>{% endif %}
+  <div class="presets">{% for label, a, b in presets %}<a class="chip-link {{ 'on' if a == du and b == au }}" href="/admin/statistiques?du={{ a }}&au={{ b }}">{{ label }}</a>{% endfor %}</div>
 </div>
 <div class="grid g4" style="margin-top:18px">
   <div class="card stat"><div class="ico">{{ icon('qr') }}</div><div><b>{{ totals.n }}</b><span>Activations</span></div></div>
@@ -35,6 +36,6 @@
     </tbody>
     {% if rows %}<tfoot><tr><td><b>Total</b></td><td class="num"><b>{{ totals.n }}</b></td><td class="num">{{ totals.cash|fcfa }}</td><td class="num">{{ totals.momo|fcfa }}</td><td class="num"><b>{{ (totals.cash + totals.momo)|fcfa }}</b></td><td class="num"><b>{{ (totals.n * rate)|fcfa }}</b></td><td></td></tr></tfoot>{% endif %}
   </table></div>
-  <p class="muted small" style="margin-top:14px">Une activation correspond à un client enregistré avec un paiement par l'agent sur la période. La commission est le nombre d'activations multiplié par le tarif ci-dessus. Le montant en espèces est celui que l'agent doit reverser. Supprimer un client retire aussi son paiement de ces chiffres.</p>
+  <p class="muted small" style="margin-top:14px">Une activation correspond à un client enregistré avec un paiement par l'agent sur la période. La commission est le nombre d'activations multiplié par le tarif indiqué (défini par la configuration du serveur). Le montant en espèces est celui que l'agent doit reverser. Supprimer un client retire aussi son paiement de ces chiffres.</p>
 </div>
 {% endblock %}

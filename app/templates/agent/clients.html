@@ -2,8 +2,9 @@
 {% from "_icons.html" import icon, badge %}
 {% block title %}Clients{% endblock %}
 {% block content %}
+{% set base = '/agent/clients?' ~ ('q=' ~ (q|urlencode) ~ '&' if q else '') %}
 <div class="page-head">
-  <div><div class="stripe"></div><h1>Clients</h1><p>{{ customers|length }} résultat{{ 's' if customers|length > 1 }}{{ ' pour « ' ~ q ~ ' »' if q }}</p></div>
+  <div><div class="stripe"></div><h1>Clients</h1><p>{{ total }} résultat{{ 's' if total > 1 }}{{ ' pour « ' ~ q ~ ' »' if q }}</p></div>
   <a class="btn primary" href="/agent/clients/nouveau">{{ icon('user-plus') }} Nouveau client</a>
 </div>
 <form method="get" class="row" style="margin-bottom:18px"><div class="search"><input class="input" name="q" value="{{ q }}" placeholder="Nom ou numéro de téléphone" aria-label="Rechercher" autofocus><button class="btn primary">Chercher</button></div></form>
@@ -17,6 +18,17 @@
       <td class="muted">{{ c.agent.name if c.agent else '—' }}</td><td class="muted">{{ c.created_at|fdate }}</td><td>{{ badge(c.sticker.status) }}</td>
     </tr>{% endfor %}</tbody>
   </table></div>
+  {% if pages > 1 %}
+  {% set first = (page - 1) * page_size + 1 %}
+  <nav class="pager" aria-label="Pagination">
+    <span class="muted small">{{ first }} à {{ [page * page_size, total]|min }} sur {{ total }}</span>
+    <div class="pages">
+      {% if page > 1 %}<a class="btn sm" href="{{ base }}page={{ page - 1 }}">{{ icon('left') }} Précédent</a>{% endif %}
+      {% for n in range(1, pages + 1) %}{% if n == 1 or n == pages or (n - page)|abs <= 1 %}<a class="pg {{ 'on' if n == page }}" {{ 'aria-current=page' if n == page }} href="{{ base }}page={{ n }}">{{ n }}</a>{% elif (n - page)|abs == 2 %}<span class="dots">…</span>{% endif %}{% endfor %}
+      {% if page < pages %}<a class="btn sm" href="{{ base }}page={{ page + 1 }}">Suivant {{ icon('right') }}</a>{% endif %}
+    </div>
+  </nav>
+  {% endif %}
   {% else %}<div class="empty">{{ icon('users') }}<p>Aucun client trouvé.</p></div>{% endif %}
 </div>
 {% endblock %}

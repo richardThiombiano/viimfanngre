@@ -284,3 +284,32 @@ th.num, td.num { text-align: right; white-space: nowrap; font-variant-numeric: t
 tfoot td { border-top: 2px solid var(--line); background: #f8faf9; }
 .commission { color: var(--green-700); }
 tr.row-on td { background: var(--green-50); }
+/* --- onglets et pagination ---------------------------------------------- */
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: -6px 0 16px; }
+.tabs a { padding: 10px 16px; font-weight: 700; color: var(--muted); border-bottom: 3px solid transparent; margin-bottom: -1px; display: inline-flex; align-items: center; gap: 8px; }
+.tabs a:hover { text-decoration: none; color: var(--ink); }
+.tabs a.on { color: var(--green-700); border-bottom-color: var(--green); }
+.tabs .count { font-size: 12px; background: var(--bg); color: var(--muted); border-radius: 99px; padding: 1px 9px; }
+.tabs a.on .count { background: var(--green-50); color: var(--green-700); }
+.pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.pages { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pg { min-width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px; border: 1px solid var(--line); background: #fff; color: var(--text); font-weight: 600; font-size: 14px; }
+.pg:hover { text-decoration: none; background: #f7faf8; } .pg.on { background: var(--green); border-color: var(--green); color: #fff; }
+.dots { color: var(--muted); padding: 0 2px; }
+.grid + .card { margin-top: 18px; }
+.filter-form .rate { margin-left: auto; align-self: stretch; display: flex; flex-direction: column; justify-content: center; padding: 6px 16px; border-radius: 12px; background: var(--green-50); border: 1px solid var(--green-100); }
+.filter-form .rate span { font-size: 12px; color: var(--green-700); font-weight: 600; } .filter-form .rate b { font-size: 18px; color: var(--green-700); }
+/* --- statistiques des agents ------------------------------------------- */
+.delta { display: inline-block; font-size: 11px; font-weight: 800; padding: 1px 8px; border-radius: 99px; margin-left: 6px; vertical-align: 1px; }
+.delta.up { background: var(--green-50); color: var(--green-700); } .delta.down { background: var(--red-50); color: #b3151c; } .delta.flat { background: var(--bg); color: var(--muted); }
+.hbars { list-style: none; margin: 0; padding: 0; display: grid; gap: 11px; }
+.hbars li { display: grid; grid-template-columns: minmax(70px, 38%) 1fr auto; align-items: center; gap: 10px; font-size: 14px; }
+.hbars .lb { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hbars .track { height: 10px; border-radius: 99px; background: #e8eeeb; overflow: hidden; }
+.hbars .track i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #12a35d, var(--green-700)); min-width: 3px; }
+.hbars .track i.good { background: linear-gradient(90deg, #12a35d, var(--green-700)); } .hbars .track i.mid { background: linear-gradient(90deg, #f6c400, #d4a000); } .hbars .track i.low { background: linear-gradient(90deg, #ef5a60, var(--red)); }
+.hbars b { color: var(--ink); font-variant-numeric: tabular-nums; min-width: 28px; text-align: right; } .hbars b em { font-style: normal; font-weight: 600; color: var(--muted); font-size: 12px; margin-left: 4px; }
+.sub-h { margin: 16px 0 10px; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.empty.small { padding: 18px 8px; } .empty.small p { margin: 0; }
+.bars.dense { gap: 4px; } .bars.dense .bar b { font-size: 10px; } .bars.dense .bar span { font-size: 10px; }
+.bars.xdense { gap: 2px; } .bars.xdense .bar span, .bars.xdense .bar b { display: none; }

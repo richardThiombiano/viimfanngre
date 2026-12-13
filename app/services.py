@@ -9,7 +9,7 @@ import qrcode
 import qrcode.image.svg
 from markupsafe import Markup
 from PIL import Image, ImageOps
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from . import config
@@ -274,19 +274,25 @@ def replace_sticker(db: Session, customer: Customer) -> Sticker:
     return new
 
 
-def find_customers(db: Session, q: str, limit: int = 50) -> list[Customer]:
-    stmt = select(Customer).order_by(Customer.id.desc()).limit(limit)
+def _customer_filter(q: str):
     q = (q or "").strip()
-    if q:
-        like = f"%{q}%"
-        digits = re.sub(r"\D", "", q)
-        cond = (Customer.first_name.ilike(like)) | (Customer.last_name.ilike(like))
-        if digits:
-            cond = cond | Customer.phone.contains(digits)
-        stmt = stmt.where(cond)
-    return list(db.scalars(stmt))
-
-
+    if not q:
+        return []
+    like = f"%{q}%"
+    digits = re.sub(r"\D", "", q)
+    cond = (Customer.first_name.ilike(like)) | (Customer.last_name.ilike(like))
+    if digits:
+        cond = cond | Customer.phone.contains(digits)
+    return [cond]
+def search_customers(db: Session, q: str, page: int = 1, per_page: int = 25) -> tuple[list[Customer], int, int]:
+    """Clients les plus récents d'abord. Renvoie (clients de la page, total, page effective)."""
+    where = _customer_filter(q)
+    total = db.scalar(select(func.count(Customer.id)).where(*where)) or 0
+    pages = max(1, -(-total // per_page))
+    page = min(max(page, 1), pages)
+    rows = list(db.scalars(select(Customer).where(*where).order_by(Customer.id.desc())
+                           .limit(per_page).offset((page - 1) * per_page)))
+    return rows, total, page
 # --- QR code ----------------------------------------------------------------
 def scan_url(token: str) -> str:
     return f"{config.BASE_URL}/s/{token}"

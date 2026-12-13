@@ -113,13 +113,37 @@ async def reset_password(uid: int, request: Request, user: User = Depends(requir
     return redirect("/admin/agents")
 
 
+SCANS_PER_PAGE = 50
+def _scan_filters(du: str, au: str) -> tuple[date | None, date | None, list]:
+    """Filtre de période facultatif : sans date, tous les scans. Une seule date : période ouverte de l'autre côté."""
+    start, end = _iso(du), _iso(au)
+    if start and end and start > end:
+        start, end = end, start
+    conds = []
+    if start:
+        conds.append(ScanLog.at >= datetime.combine(start, time.min))
+    if end:
+        conds.append(ScanLog.at < datetime.combine(end + timedelta(days=1), time.min))
+    return start, end, conds
+def _scan_presets() -> list[tuple[str, str, str]]:
+    return [*_presets(), ("Tous", "", "")]
 @router.get("/scans", response_class=HTMLResponse)
-def scans(request: Request, user: User = Depends(require_admin), db: Session = Depends(get_db)):
-    logs = list(db.scalars(select(ScanLog).order_by(ScanLog.id.desc()).limit(200)))
-    names = {c.id: c.full_name for c in db.scalars(select(Customer))}
-    return render(request, "admin/scans.html", nav="scans", logs=logs, names=names)
-
-
+def scans(request: Request, du: str = "", au: str = "", page: int = 1,
+          user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    start, end, conds = _scan_filters(du, au)
+    by_result = dict(db.execute(select(ScanLog.result, func.count(ScanLog.id)).where(*conds)
+                                .group_by(ScanLog.result)).all())
+    total = sum(by_result.values())
+    pages = max(1, -(-total // SCANS_PER_PAGE))
+    page = min(max(page, 1), pages)
+    logs = list(db.scalars(select(ScanLog).where(*conds).order_by(ScanLog.id.desc())
+                           .limit(SCANS_PER_PAGE).offset((page - 1) * SCANS_PER_PAGE)))
+    ids = {l.sticker.customer_id for l in logs if l.sticker.customer_id}
+    names = {c.id: c.full_name for c in db.scalars(select(Customer).where(Customer.id.in_(ids)))} if ids else {}
+    return render(request, "admin/scans.html", nav="scans", logs=logs, names=names, total=total,
+                  by_result=by_result, page=page, pages=pages, page_size=SCANS_PER_PAGE,
+                  du=start.isoformat() if start else "", au=end.isoformat() if end else "",
+                  presets=_scan_presets())
 def _csv(filename: str, header: list[str], rows) -> StreamingResponse:
     buf = io.StringIO()
     w = csv.writer(buf)
@@ -144,11 +168,13 @@ def export_clients(user: User = Depends(require_admin), db: Session = Depends(ge
 
 
 @router.get("/export/scans.csv")
-def export_scans(user: User = Depends(require_admin), db: Session = Depends(get_db)):
+def export_scans(du: str = "", au: str = "", user: User = Depends(require_admin),
+                 db: Session = Depends(get_db)):
+    start, end, conds = _scan_filters(du, au)
     rows = [[l.at.isoformat(sep=" "), l.sticker.code, l.result]
-            for l in db.scalars(select(ScanLog).order_by(ScanLog.id))]
-    return _csv("scans.csv", ["date", "autocollant", "resultat"], rows)
-
+            for l in db.scalars(select(ScanLog).where(*conds).order_by(ScanLog.id))]
+    suffix = f"-{start or ''}-{end or ''}" if (start or end) else ""
+    return _csv(f"scans{suffix}.csv", ["date", "autocollant", "resultat"], rows)
 # --- lots d'autocollants vierges ---------------------------------------------
 def _batch(db: Session, bid: int) -> Batch:
     b = db.get(Batch, bid)
@@ -255,11 +281,9 @@ def _period(du: str, au: str) -> tuple[date, date]:
     return (start, end) if start <= end else (end, start)
 def _bounds(start: date, end: date) -> tuple[datetime, datetime]:
     return datetime.combine(start, time.min), datetime.combine(end + timedelta(days=1), time.min)
-def _rate(raw: str) -> int:
-    try:
-        return max(0, min(int(raw), 1_000_000))
-    except (TypeError, ValueError):
-        return config.COMMISSION_FCFA
+def _rate() -> int:
+    """Commission par activation : fixée par COMMISSION_FCFA (non modifiable depuis la page)."""
+    return max(0, config.COMMISSION_FCFA)
 def _presets() -> list[tuple[str, str, str]]:
     t = now().date()
     first = t.replace(day=1)
@@ -269,11 +293,11 @@ def _presets() -> list[tuple[str, str, str]]:
             ("Ce mois-ci", first.isoformat(), t.isoformat()),
             ("Mois dernier", last_end.replace(day=1).isoformat(), last_end.isoformat())]
 @router.get("/statistiques", response_class=HTMLResponse)
-def agent_stats(request: Request, du: str = "", au: str = "", commission: str = "",
+def agent_stats(request: Request, du: str = "", au: str = "",
                 user: User = Depends(require_admin), db: Session = Depends(get_db)):
     start, end = _period(du, au)
     lo, hi = _bounds(start, end)
-    rate = _rate(commission)
+    rate = _rate()
     cash = func.coalesce(func.sum(case((Payment.method == "especes", Payment.amount), else_=0)), 0)
     momo = func.coalesce(func.sum(case((Payment.method == "mobile_money", Payment.amount), else_=0)), 0)
     rows = db.execute(
@@ -291,14 +315,14 @@ def _activations(db: Session, lo: datetime, hi: datetime, uid: int | None = None
         stmt = stmt.where(Payment.agent_id == uid)
     return db.execute(stmt).all()
 @router.get("/statistiques/{uid}", response_class=HTMLResponse)
-def agent_stats_detail(uid: int, request: Request, du: str = "", au: str = "", commission: str = "",
+def agent_stats_detail(uid: int, request: Request, du: str = "", au: str = "",
                        user: User = Depends(require_admin), db: Session = Depends(get_db)):
     agent = _agent(db, uid)
     start, end = _period(du, au)
     rows = _activations(db, *_bounds(start, end), uid=uid)
     total = sum(p.amount for p, _ in rows)
     return render(request, "admin/stats_detail.html", nav="stats", agent=agent, rows=rows, total=total,
-                  rate=_rate(commission), du=start.isoformat(), au=end.isoformat())
+                  rate=_rate(), du=start.isoformat(), au=end.isoformat())
 @router.get("/export/activations.csv")
 def export_activations(du: str = "", au: str = "", user: User = Depends(require_admin),
                        db: Session = Depends(get_db)):
