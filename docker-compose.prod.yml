@@ -32,6 +32,7 @@ services:
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       PHOTOS_DIR: /app/data/photos
+      COMMISSION_FCFA: ${COMMISSION_FCFA:-0}
     volumes:
       - photos:/app/data
     container_name: viim-app

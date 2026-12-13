@@ -48,6 +48,9 @@ Le script crée `.env.production` avec un mot de passe PostgreSQL, une `SECRET_K
 
 **Sauvegardez `.env.production` hors du serveur** (gestionnaire de mots de passe). Si vous perdez `SECRET_KEY`, les codes d'accès déjà remis aux clients ne fonctionnent plus.
 
+Réglages facultatifs de `.env.production` :
+- `COMMISSION_FCFA` : commission par activation proposée par défaut sur la page **Commissions** (0 si absent). Elle reste modifiable sur la page. Après un changement : `scripts/prod.sh up -d` (recrée l'application, sans toucher aux données).
+- `BACKUP_KEEP_DAYS` : nombre de jours de sauvegardes conservées (14 par défaut).
 ## 5. Démarrer
 
 ```bash
