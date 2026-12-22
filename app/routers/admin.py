@@ -36,7 +36,8 @@ def dashboard(request: Request, user: User = Depends(require_admin),
     days = [today - timedelta(days=i) for i in range(13, -1, -1)]
     counts = {d.date(): 0 for d in days}
     for (at,) in db.execute(select(Payment.created_at).where(Payment.created_at >= days[0])):
-        counts[at.date()] += 1
+        if at.date() in counts:  # ignore une date hors de la fenêtre affichée
+            counts[at.date()] += 1
     peak = max(counts.values()) or 1
     chart = [{"label": d.strftime("%d/%m"), "n": counts[d.date()],
               "h": max(4, round(counts[d.date()] / peak * 100)) if counts[d.date()] else 2}

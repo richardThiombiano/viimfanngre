@@ -737,3 +737,52 @@ def test_emergency_numbers_only_on_demand_and_logged(client):
     client.post(f"/agent/clients/{re.search(r'/clients/(\d+)', client.get('/agent/clients?q=Masqu').text).group(1)}/statut",
                 data={"csrf": csrf_of(client.get("/agent/clients?q=Masqu").text)})
     assert fire.post(f"/api/agent/emergency/{token}/call", json={"contact_id": cid}).status_code == 404
+def test_client_can_still_edit_contacts_on_the_website(client):
+    from app.db import SessionLocal
+    from app.models import Customer, Sticker
+    from sqlalchemy import select
+    login(client)
+    resp = customer_form(client, phone="70 51 00 01", first_name="Client", last_name="Modifie")
+    code = re.search(r'class="code">([^<]+)<', client.get(resp.headers["location"]).text).group(1)
+    with SessionLocal() as db:
+        cust = db.scalar(select(Customer).where(Customer.phone == "+22670510001"))
+        cid, token = cust.id, cust.sticker.token
+    # le client se connecte au site avec son numéro et son code, sans aucun compte d'équipe
+    me = TestClient(app, follow_redirects=False)
+    assert me.post("/client/connexion", data={"phone": "70 51 00 01", "code": code}).status_code == 303
+    page = me.get("/client")
+    assert page.status_code == 200 and 'value="Aminata"' in page.text and "contact_name" in page.text  # formulaire prérempli
+    csrf = csrf_of(page.text)
+    new = {"csrf": csrf, "blood_group": "A+", "allergy": "Arachide",
+           "contact_name": ["Fatou Nouvelle", "Oumar Nouveau"], "contact_relation": ["Mère", "Frère"],
+           "contact_phone": ["72 11 22 33", "73 44 55 66"]}
+    # sans jeton de formulaire : refusé
+    assert me.post("/client/enregistrer", data={k: v for k, v in new.items() if k != "csrf"}).status_code == 403
+    # données invalides : rien n'est enregistré
+    bad = me.post("/client/enregistrer", data={**new, "contact_phone": ["70 51 00 01", "73 44 55 66"]})  # numéro du client lui-même
+    assert bad.status_code == 422 and "même numéro" in bad.text
+    assert me.post("/client/enregistrer", data={"csrf": csrf, "contact_name": [""], "contact_relation": [""], "contact_phone": [""]}).status_code == 422
+    # modification valide : redirigé avec confirmation
+    ok = me.post("/client/enregistrer", data=new)
+    assert ok.status_code == 303 and ok.headers["location"] == "/client?ok=1"
+    after = me.get("/client").text
+    assert 'value="Fatou Nouvelle"' in after and 'value="Oumar Nouveau"' in after and 'value="Aminata"' not in after
+    with SessionLocal() as db:
+        saved = db.get(Customer, cid)
+        assert [c.name for c in saved.contacts] == ["Fatou Nouvelle", "Oumar Nouveau"]
+        assert [c.phone for c in saved.contacts] == ["+22672112233", "+22673445566"] and saved.blood_group == "A+"
+    # la nouvelle liste est celle qu'un pompier (application) et l'administrateur (site) voient
+    fire = _firefighter(client, email="pompier-edit@test.bf")
+    names = [c["name"] for c in fire.emergency(token).json()["contacts"]]
+    assert names == ["Fatou Nouvelle", "Oumar Nouveau"]
+    assert "Fatou Nouvelle" in client.get(f"/s/{token}").text and "Aminata" not in client.get(f"/s/{token}").text
+    # l'ancien code reste valable ; un mauvais code est refusé ; la déconnexion ferme l'espace
+    assert TestClient(app).post("/client/connexion", data={"phone": "70 51 00 01", "code": "AAAA-AAAA"}).status_code == 401
+    me.post("/deconnexion", data={"csrf": csrf})
+    assert me.get("/client").status_code == 303
+def test_logout_closes_admin_and_client_sessions(client):
+    login(client)
+    assert client.get("/admin").status_code == 200
+    r = client.post("/deconnexion", data={"csrf": csrf_of(client.get("/admin").text)})
+    assert r.status_code == 303 and r.headers["location"] == "/"
+    assert client.get("/admin").status_code == 303  # session fermée

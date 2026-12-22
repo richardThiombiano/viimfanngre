@@ -54,6 +54,13 @@ async def login(request: Request, db: Session = Depends(get_db)):
     resp = redirect("/admin" if nxt == "/agent" else nxt)
     set_session(resp, SESSION_COOKIE, new_session(uid=user.id), max_age=session_limit(user))
     return resp
+@router.post("/deconnexion")
+async def logout(request: Request):
+    resp = redirect("/")
+    resp.delete_cookie(SESSION_COOKIE)
+    resp.delete_cookie(CLIENT_COOKIE)
+    return resp
+# --- page de scan -----------------------------------------------------------
 def _can_view_card(user: User | None) -> bool:
     """Sur le site, seul un administrateur connecté voit la fiche (les pompiers la consultent dans l'application mobile)."""
     return bool(user)
