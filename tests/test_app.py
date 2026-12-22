@@ -669,7 +669,21 @@ def test_scan_restricted_to_firefighters(client):
     for url in ("/agent", "/agent/clients", "/agent/stock", "/admin", "/admin/scans", "/admin/stats-agents"):
         assert fire.get(url).status_code in (403, 303), url
     assert fire.get("/agent").status_code == 403 and fire.get("/admin").status_code == 403
-    assert TestClient(app).post("/api/agent/login", json={"email": "sergent-kabore@test.bf", "password": "unmotdepasse1"}).status_code == 403
+    # ... sauf à l'application mobile en lecture seule : fiche d'urgence, jamais l'activation
+    api = TestClient(app)
+    r = api.post("/api/agent/login", json={"email": "sergent-kabore@test.bf", "password": "unmotdepasse1"})
+    assert r.status_code == 200 and r.json()["user"]["role"] == "pompier"
+    h = {"Authorization": "Bearer " + r.json()["token"]}
+    assert api.get("/api/agent/me", headers=h).status_code == 200
+    assert api.get("/api/agent/options", headers=h).status_code == 403
+    assert api.get("/api/agent/stickers/lookup", params={"scan": token}, headers=h).status_code == 403
+    assert api.get("/api/agent/emergency", params={"scan": token}).status_code == 401
+    card_json = api.get("/api/agent/emergency", params={"scan": f"https://x/s/{token}"}, headers=h).json()
+    assert card_json["state"] == "ok" and card_json["full_name"] == "Protégé Secret" and card_json["contacts"]
+    assert api.get("/api/agent/emergency", params={"scan": "https://x/s/inconnuinconnu12"}, headers=h).json()["state"] == "inconnu"
+    # un agent ne peut pas lire une fiche d'urgence par l'API
+    ag = api.post("/api/agent/login", json={"email": "awa-scan@test.bf", "password": "unmotdepasse1"}).json()["token"]
+    assert api.get("/api/agent/emergency", params={"scan": token}, headers={"Authorization": f"Bearer {ag}"}).status_code == 403
     assert fire.get("/pompier").status_code == 200 and "Sergent Kaboré" in fire.get("/pompier").text
     # la connexion d'un pompier mène à son espace, pas à l'espace agent
     other = TestClient(app, follow_redirects=False)

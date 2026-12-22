@@ -1,24 +1,26 @@
-"""API JSON de l'application mobile des agents : connexion et activation d'autocollants uniquement."""
+"""API JSON de l'application mobile : activation d'autocollants (agents) et consultation des fiches d'urgence (sapeurs-pompiers)."""
 import re
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from .. import config, services
 from ..db import get_db
-from ..models import Sticker, User
+from ..models import Customer, ScanLog, Sticker, User
 from ..security import record_fail, too_many, verify_password
 from ..web import client_ip
 router = APIRouter(prefix="/api/agent")
 TOKEN_MAX_AGE = 30 * 24 * 3600
+MOBILE_ROLES = ("agent", "pompier")
 _signer = URLSafeTimedSerializer(config.SECRET_KEY, salt="viim-mobile-token")
 def _fingerprint(user: User) -> str:
     # Change si le mot de passe change : l'ancien jeton cesse alors de fonctionner.
     return user.password_hash[-12:]
 def make_token(user: User) -> str:
     return _signer.dumps({"uid": user.id, "pv": _fingerprint(user)})
-def require_mobile_agent(request: Request, db: Session = Depends(get_db)) -> User:
+def require_mobile_user(request: Request, db: Session = Depends(get_db)) -> User:
+    """Agent ou sapeur-pompier avec un jeton valide."""
     auth = request.headers.get("authorization", "")
     token = auth[7:] if auth.lower().startswith("bearer ") else ""
     try:
@@ -26,11 +28,19 @@ def require_mobile_agent(request: Request, db: Session = Depends(get_db)) -> Use
     except BadSignature:
         raise HTTPException(401, "Session expirée. Reconnectez-vous.")
     user = db.get(User, data.get("uid"))
-    if not user or not user.active or user.role != "agent" or data.get("pv") != _fingerprint(user):
+    if not user or not user.active or user.role not in MOBILE_ROLES or data.get("pv") != _fingerprint(user):
         raise HTTPException(401, "Session expirée. Reconnectez-vous.")
     return user
+def require_mobile_agent(user: User = Depends(require_mobile_user)) -> User:
+    if user.role != "agent":
+        raise HTTPException(403, "Réservé aux agents de terrain.")
+    return user
+def require_mobile_firefighter(user: User = Depends(require_mobile_user)) -> User:
+    if not user.is_firefighter:
+        raise HTTPException(403, "Réservé aux sapeurs-pompiers.")
+    return user
 def _user_json(u: User) -> dict:
-    return {"name": u.name, "point_of_sale": u.point_of_sale}
+    return {"name": u.name, "point_of_sale": u.point_of_sale, "role": u.role}
 @router.post("/login")
 async def login(request: Request, db: Session = Depends(get_db)):
     try:
@@ -46,11 +56,11 @@ async def login(request: Request, db: Session = Depends(get_db)):
         for k in keys:
             record_fail(k)
         raise HTTPException(401, "E-mail ou mot de passe incorrect.")
-    if user.role != "agent":
-        raise HTTPException(403, "Cette application est réservée aux agents de terrain.")
+    if user.role not in MOBILE_ROLES:
+        raise HTTPException(403, "Cette application est réservée aux agents de terrain et aux sapeurs-pompiers.")
     return {"token": make_token(user), "user": _user_json(user)}
 @router.get("/me")
-def me(user: User = Depends(require_mobile_agent)):
+def me(user: User = Depends(require_mobile_user)):
     return {"user": _user_json(user)}
 @router.get("/options")
 def options(user: User = Depends(require_mobile_agent)):
@@ -103,3 +113,39 @@ async def activate(token: str, request: Request, user: User = Depends(require_mo
                          "phone": customer.phone, "sticker_code": st.code, "access_code": code,
                          "client_portal": f"{config.BASE_URL}/client"}, status_code=201,
                         headers={"Cache-Control": "no-store"})
+
+# --- sapeurs-pompiers : fiche d'urgence ------------------------------------
+def _mask_id(v: str) -> str:
+    return ("•" * max(len(v) - 3, 0) + v[-3:]) if len(v) > 4 else "•" * len(v)
+@router.get("/emergency")
+def emergency(scan: str, user: User = Depends(require_mobile_firefighter), db: Session = Depends(get_db)):
+    """Fiche d'urgence d'un autocollant actif. Chaque consultation est consignée au nom du pompier."""
+    st = _sticker(db, scan)
+    headers = {"Cache-Control": "no-store"}
+    if not st:
+        return JSONResponse({"state": "inconnu"}, headers=headers)
+    if st.status == "stock":
+        return JSONResponse({"state": "vierge", "code": st.code}, headers=headers)
+    if st.status != "active":
+        db.add(ScanLog(sticker_id=st.id, result="inactive", user_id=user.id))
+        db.commit()
+        return JSONResponse({"state": "inactif", "code": st.code}, headers=headers)
+    db.add(ScanLog(sticker_id=st.id, result="ok", user_id=user.id))
+    db.commit()
+    c = db.get(Customer, st.customer_id)
+    return JSONResponse({
+        "state": "ok", "code": st.code, "token": st.token, "full_name": c.full_name, "first_name": c.first_name,
+        "age": c.age, "birth_date": c.birth_date.isoformat() if c.birth_date else None,
+        "blood_group": c.blood_group, "allergy": c.allergy, "phone": c.phone,
+        "id_number_masked": _mask_id(c.id_number) if c.id_number else "",
+        "has_photo": bool(c.photo_path),
+        "contacts": [{"name": k.name, "relation": k.relation, "phone": k.phone} for k in c.contacts],
+    }, headers=headers)
+@router.get("/emergency/{token}/photo")
+def emergency_photo(token: str, user: User = Depends(require_mobile_firefighter), db: Session = Depends(get_db)):
+    st = _sticker(db, token)
+    c = db.get(Customer, st.customer_id) if st and st.status == "active" else None
+    path = services.photo_file(c.photo_path) if c else None
+    if not path:
+        raise HTTPException(404, "Photo introuvable.")
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
