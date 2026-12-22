@@ -56,7 +56,9 @@ def _team_context(db: Session) -> dict:
         .group_by(User.id).order_by(User.id)).all()
     stock = dict(db.execute(select(Batch.agent_id, func.count(Sticker.id)).join(Sticker, Sticker.batch_id == Batch.id)
                             .where(Sticker.status == "stock").group_by(Batch.agent_id)).all())
-    return {"rows": rows, "stock": stock}
+    scans = dict(db.execute(select(ScanLog.user_id, func.count(ScanLog.id)).where(ScanLog.user_id.is_not(None))
+                            .group_by(ScanLog.user_id)).all())
+    return {"rows": rows, "stock": stock, "scans": scans}
 @router.get("/agents", response_class=HTMLResponse)
 def agents(request: Request, user: User = Depends(require_admin), db: Session = Depends(get_db)):
     return render(request, "admin/agents.html", nav="agents", errors=[], f={}, **_team_context(db))
@@ -66,7 +68,7 @@ async def create_agent(request: Request, user: User = Depends(require_admin),
     form = await request.form()
     g = lambda k: str(form.get(k, "")).strip()
     f = {"name": g("name"), "email": g("email").lower(), "point_of_sale": g("point_of_sale"),
-         "role": "admin" if g("role") == "admin" else "agent"}
+         "role": g("role") if g("role") in ("admin", "pompier") else "agent"}
     password = str(form.get("password", ""))
     errors = []
     if not f["name"]:
@@ -171,10 +173,10 @@ def export_clients(user: User = Depends(require_admin), db: Session = Depends(ge
 def export_scans(du: str = "", au: str = "", user: User = Depends(require_admin),
                  db: Session = Depends(get_db)):
     start, end, conds = _scan_filters(du, au)
-    rows = [[l.at.isoformat(sep=" "), l.sticker.code, l.result]
+    rows = [[l.at.isoformat(sep=" "), l.sticker.code, l.result, services.csv_safe(l.user.name) if l.user else ""]
             for l in db.scalars(select(ScanLog).where(*conds).order_by(ScanLog.id))]
     suffix = f"-{start or ''}-{end or ''}" if (start or end) else ""
-    return _csv(f"scans{suffix}.csv", ["date", "autocollant", "resultat"], rows)
+    return _csv(f"scans{suffix}.csv", ["date", "autocollant", "resultat", "scanne_par"], rows)
 # --- lots d'autocollants vierges ---------------------------------------------
 def _batch(db: Session, bid: int) -> Batch:
     b = db.get(Batch, bid)
@@ -182,7 +184,8 @@ def _batch(db: Session, bid: int) -> Batch:
         raise HTTPException(404, "Lot introuvable.")
     return b
 def _team(db: Session) -> list[User]:
-    return list(db.scalars(select(User).where(User.active.is_(True)).order_by(User.name)))
+    """Comptes qui peuvent recevoir un lot d'autocollants : les agents et les administrateurs."""
+    return list(db.scalars(select(User).where(User.active.is_(True), User.role != "pompier").order_by(User.name)))
 def _batch_rows(db: Session):
     counts: dict[int, dict[str, int]] = {}
     for bid, status, n in db.execute(select(Sticker.batch_id, Sticker.status, func.count(Sticker.id))
@@ -210,7 +213,7 @@ async def create_batch(request: Request, user: User = Depends(require_admin),
     agent = None
     if str(form.get("agent_id", "")).isdigit():
         agent = db.get(User, int(str(form.get("agent_id"))))
-    if not agent or not agent.active:
+    if not agent or not agent.active or agent.is_firefighter:
         errors.append("Choisissez l'agent qui recevra ce lot.")
     if errors:
         return render(request, "admin/batches.html", 422, nav="batches", rows=_batch_rows(db),
@@ -249,8 +252,8 @@ async def batch_reassign(bid: int, request: Request, user: User = Depends(requir
     b = _batch(db, bid)
     form = await request.form()
     agent = db.get(User, int(str(form.get("agent_id")))) if str(form.get("agent_id", "")).isdigit() else None
-    if not agent or not agent.active:
-        raise HTTPException(400, "Choisissez un compte actif.")
+    if not agent or not agent.active or agent.is_firefighter:
+        raise HTTPException(400, "Choisissez un agent ou un administrateur actif.")
     b.agent_id = agent.id
     db.commit()
     return redirect(f"/admin/lots/{bid}")

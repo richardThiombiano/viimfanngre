@@ -33,6 +33,7 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       PHOTOS_DIR: /app/data/photos
       COMMISSION_FCFA: ${COMMISSION_FCFA:-0}
+      EMERGENCY_NUMBER: ${EMERGENCY_NUMBER:-18}
     volumes:
       - photos:/app/data
     container_name: viim-app

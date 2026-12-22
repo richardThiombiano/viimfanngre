@@ -1,0 +1,10 @@
+{% extends "public/auth_base.html" %}
+{% from "_icons.html" import icon, csrf_field %}
+{% block title %}Espace sapeurs-pompiers{% endblock %}
+{% block form %}
+<h2>Bonjour {{ fighter.name }}</h2>
+<p class="muted" style="margin-bottom:22px">{{ fighter.point_of_sale or 'Sapeurs-pompiers' }}</p>
+<div class="alert info" style="margin-bottom:22px">{{ icon('qr') }}<div>Vous êtes connecté. <b>Scannez le QR code d'un casque avec l'appareil photo du téléphone</b> : la fiche d'urgence du conducteur s'affiche (identité, groupe sanguin, allergies, contacts).</div></div>
+<p class="muted small" style="margin-bottom:22px">Chaque consultation est enregistrée à votre nom. Votre connexion reste ouverte 7 jours sur cet appareil.</p>
+<form method="post" action="/deconnexion">{{ csrf_field(csrf) }}<button class="btn lg" style="width:100%">Me déconnecter</button></form>
+{% endblock %}

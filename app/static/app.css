@@ -98,6 +98,7 @@ input[type=number].input::-webkit-outer-spin-button, input[type=number].input::-
 .badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 99px; font-size: 12px; font-weight: 700; background: #eef2ef; color: #4b5a52; }
 .badge::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .badge.active { background: var(--green-50); color: var(--green-700); } .badge.disabled { background: #fff1d6; color: #8a5a00; }
+.badge.restricted { background: #fff1d6; color: #8a5a00; }
 .badge.stock { background: #e6eefc; color: #1d4c9c; } .badge.void { background: #eef0f2; color: #5c6670; text-decoration: line-through; }
 .badge.replaced { background: #eef0f2; color: #5c6670; } .badge.inactive { background: var(--red-50); color: #b3151c; }
 
@@ -328,3 +329,4 @@ body.dlg-open { overflow: hidden; }
 @keyframes dlg-pop { from { opacity: 0; transform: translateY(8px) scale(.94); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .dlg-backdrop, .dlg-box { animation: none; } }
 @media (max-width: 480px) { .dlg-actions { flex-direction: column-reverse; } }
+.role.pompier { background: #fdecec; color: #b3151c; }

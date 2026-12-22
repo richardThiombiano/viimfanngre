@@ -1,4 +1,5 @@
 import hmac
+import time
 from pathlib import Path
 
 from fastapi import Depends, HTTPException, Request
@@ -18,7 +19,7 @@ templates.env.globals.update(
     BLOOD_GROUPS=services.BLOOD_GROUPS, RELATIONS=services.RELATIONS,
     RELATION_GROUPS=services.RELATION_GROUPS,
     PAYMENT_METHODS=services.PAYMENT_METHODS, PAYMENT_PROVIDERS=services.PAYMENT_PROVIDERS, PRICE=config.PRICE_FCFA,
-    MAX_CONTACTS=config.MAX_CONTACTS, BASE_URL=config.BASE_URL,
+    MAX_CONTACTS=config.MAX_CONTACTS, BASE_URL=config.BASE_URL, EMERGENCY_NUMBER=config.EMERGENCY_NUMBER,
 )
 def asset(path: str) -> str:
     """URL d'un fichier statique avec sa date de modification : le navigateur recharge après chaque mise à jour."""
@@ -57,9 +58,20 @@ def redirect(url: str, status: int = 303) -> RedirectResponse:
     return RedirectResponse(url, status_code=status)
 
 
-def set_session(response, name: str, data: dict) -> None:
-    response.set_cookie(name, make_cookie(data), max_age=config.SESSION_MAX_AGE, httponly=True,
+def session_limit(user: User) -> int:
+    return config.FIREFIGHTER_SESSION_MAX_AGE if user.is_firefighter else config.SESSION_MAX_AGE
+def set_session(response, name: str, data: dict, max_age: int | None = None) -> None:
+    response.set_cookie(name, make_cookie(data), max_age=max_age or config.SESSION_MAX_AGE, httponly=True,
                         samesite="lax", secure=config.COOKIE_SECURE, path="/")
+def session_user(request: Request, db: Session) -> tuple[User | None, dict | None]:
+    """Compte de l'équipe connecté (agent, administrateur ou pompier), avec la durée de session propre à son rôle."""
+    sess = read_cookie(request.cookies.get(SESSION_COOKIE), config.FIREFIGHTER_SESSION_MAX_AGE)
+    user = db.get(User, sess["uid"]) if sess and "uid" in sess else None
+    if not user or not user.active:
+        return None, None
+    if time.time() - sess.get("iat", 0) > session_limit(user):
+        return None, None
+    return user, sess
 
 
 def client_ip(request: Request) -> str:
@@ -76,11 +88,12 @@ async def _check_csrf(request: Request, sess: dict) -> None:
 
 
 async def require_agent(request: Request, db: Session = Depends(get_db)) -> User:
-    sess = read_cookie(request.cookies.get(SESSION_COOKIE), config.SESSION_MAX_AGE)
-    user = db.get(User, sess["uid"]) if sess and "uid" in sess else None
-    if not user or not user.active:
+    user, sess = session_user(request, db)
+    if not user:
         nxt = request.url.path if request.method == "GET" else "/agent"
         raise NeedLogin(f"/connexion?next={nxt}")
+    if user.is_firefighter:
+        raise HTTPException(403, "Ce compte sert uniquement à consulter les fiches d'urgence en scannant un casque.")
     request.state.session, request.state.user = sess, user
     await _check_csrf(request, sess)
     return user
@@ -103,4 +116,4 @@ async def require_client(request: Request, db: Session = Depends(get_db)) -> Cus
 
 
 def new_session(**data) -> dict:
-    return {**data, "csrf": new_csrf()}
+    return {**data, "csrf": new_csrf(), "iat": int(time.time())}

@@ -17,7 +17,7 @@ class User(Base):
     name: Mapped[str] = mapped_column(String(80))
     email: Mapped[str] = mapped_column(String(120), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(300))
-    role: Mapped[str] = mapped_column(String(10), default="agent")  # agent | admin
+    role: Mapped[str] = mapped_column(String(10), default="agent")  # agent | admin | pompier
     point_of_sale: Mapped[str] = mapped_column(String(80), default="")
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
@@ -25,6 +25,12 @@ class User(Base):
     @property
     def is_admin(self) -> bool:
         return self.role == "admin"
+    @property
+    def is_firefighter(self) -> bool:
+        return self.role == "pompier"
+    @property
+    def role_label(self) -> str:
+        return {"admin": "Admin", "pompier": "Pompier"}.get(self.role, "Agent")
 
 
 class Customer(Base):
@@ -142,7 +148,9 @@ class ScanLog(Base):
     __tablename__ = "scan_logs"
     id: Mapped[int] = mapped_column(primary_key=True)
     sticker_id: Mapped[int] = mapped_column(ForeignKey("stickers.id", ondelete="CASCADE"), index=True)
-    result: Mapped[str] = mapped_column(String(10))  # ok | inactive
+    result: Mapped[str] = mapped_column(String(10))  # ok | inactive | restricted (refusé : visiteur non autorisé)
     at: Mapped[datetime] = mapped_column(DateTime, default=now, index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)  # qui a scanné (compte connecté)
 
     sticker: Mapped["Sticker"] = relationship()
+    user: Mapped["User | None"] = relationship()

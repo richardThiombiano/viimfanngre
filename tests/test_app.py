@@ -85,8 +85,8 @@ def test_full_registration_scan_and_client_space(client):
     # le code n'est montré qu'une fois
     assert 'class="code"' not in client.get(loc).text
 
-    # page de scan publique (sans connexion)
-    pub = TestClient(app, follow_redirects=False)
+    # page de scan : réservée aux sapeurs-pompiers connectés
+    pub = _firefighter(client, email="pompier-main@test.bf")
     s = pub.get(f"/s/{token}")
     assert s.status_code == 200
     assert "Issa Sawadogo" in s.text and "/photo" not in s.text  # sans photo : initiale
@@ -215,9 +215,11 @@ def test_photo_upload_private_and_cleaned(client):
 
     # la photo et la pièce d'identité ne sont jamais publiques
     token = re.search(r"/s/([A-Za-z0-9_\-]+)", client.get(f"/agent/clients/{cid}/remise").text).group(1)
-    scan = TestClient(app, follow_redirects=False).get(f"/s/{token}").text
+    fire = _firefighter(client, email="pompier-photo@test.bf")
+    scan = fire.get(f"/s/{token}").text
     assert f"/s/{token}/photo" in scan and "B1234567" not in scan and "•••••567" in scan
-    pp = TestClient(app, follow_redirects=False).get(f"/s/{token}/photo")
+    assert TestClient(app, follow_redirects=False).get(f"/s/{token}/photo").status_code == 404  # visiteur : pas de photo
+    pp = fire.get(f"/s/{token}/photo")
     assert pp.status_code == 200 and pp.headers["content-type"] == "image/jpeg" and pp.headers["cache-control"] == "no-store"
     assert TestClient(app, follow_redirects=False).get("/s/inconnu/photo").status_code == 404
     # autocollant désactivé : la photo n'est plus servie
@@ -253,6 +255,14 @@ def test_migration_adds_columns_to_old_database():
     finally:
         main.engine = old
     assert {"birth_date", "id_number", "photo_path"} <= cols
+def _firefighter(admin, name="Capitaine Test", email="pompier-test@test.bf"):
+    """Compte sapeur-pompier (créé par l'administrateur) déjà connecté."""
+    tok = csrf_of(admin.get("/admin/agents").text)
+    admin.post("/admin/agents", data={"csrf": tok, "name": name, "email": email, "password": "unmotdepasse1",
+                                      "point_of_sale": "Caserne centrale", "role": "pompier"})
+    c = TestClient(app, follow_redirects=False)
+    assert login(c, email, "unmotdepasse1").status_code == 303
+    return c
 def _make_agent(admin, name, email):
     tok = csrf_of(admin.get("/admin/agents").text)
     admin.post("/admin/agents", data={"csrf": tok, "name": name, "email": email,
@@ -310,8 +320,9 @@ def test_blank_stickers_batch_activation_and_void(client):
     stock_page = awa.get("/agent/stock").text
     assert "Activés" in stock_page and "Mon stock" in stock_page
     assert "Issa Sawadogo" in awa.get("/agent/stock?onglet=actives").text
-    scan = anon.get(f"/s/{toks[0]}")
+    scan = _firefighter(client, email="pompier-lot@test.bf").get(f"/s/{toks[0]}")
     assert "Issa Sawadogo" in scan.text and "Aminata" in scan.text
+    assert "Issa" not in anon.get(f"/s/{toks[0]}").text  # un visiteur ne voit rien
     # déjà activé : plus activable
     assert awa.get(url).status_code == 400
     # annulation d'un autocollant en stock, puis du reste du lot
@@ -394,7 +405,7 @@ def test_mobile_api_agents_only_activation(client):
     files = {"photo": ("p.png", png_bytes(), "image/png")}
     r = api.post(f"/api/agent/stickers/{toks[0]}/activate", data=data, files=files, headers=h)
     assert r.status_code == 201 and re.fullmatch(r"[A-Z2-9]{4}-[A-Z2-9]{4}", r.json()["access_code"])
-    assert "Issa Sawadogo" in TestClient(app).get(f"/s/{toks[0]}").text
+    assert "Issa Sawadogo" in _firefighter(client, email="pompier-mob@test.bf").get(f"/s/{toks[0]}").text
     assert api.post(f"/api/agent/stickers/{toks[0]}/activate", data={**data, "phone": "70 66 00 02"}, headers=h).status_code == 409
     assert api.get("/api/agent/stickers/lookup", params={"scan": scan}, headers=h).json()["state"] == "deja_active"
     # compte désactivé : le jeton cesse de fonctionner aussitôt
@@ -633,3 +644,51 @@ def test_sticker_history_client_toggle_and_reactivation(client):
     assert ev[0].user_id is None and ev[1].user_id is not None
     # suppression du client : l'historique disparaît avec lui, sans erreur
     assert client.post(f"/agent/clients/{cid}/supprimer", data={"csrf": csrf_of(client.get(f"/agent/clients/{cid}").text)}).status_code == 303
+def test_scan_restricted_to_firefighters(client):
+    from app.db import SessionLocal
+    from app.models import ScanLog, Sticker, User
+    from sqlalchemy import select
+    login(client)
+    customer_form(client, phone="70 41 00 01", first_name="Protégé", last_name="Secret")
+    with SessionLocal() as db:
+        token = db.scalar(select(Sticker).order_by(Sticker.id.desc())).token
+    anon = TestClient(app, follow_redirects=False)
+    fire = _firefighter(client, "Sergent Kaboré", "sergent-kabore@test.bf")
+    agent, _ = _make_agent(client, "Awa Scan", "awa-scan@test.bf")
+    # visiteur : page « réservée », appel du 18, aucune donnée, aucune photo
+    page = anon.get(f"/s/{token}")
+    assert page.status_code == 200 and "réservées aux secours" in page.text and "tel:18" in page.text
+    assert "Protégé" not in page.text and "tel:+226" not in page.text and "/photo" not in page.text
+    assert f"/connexion?next=/s/{token}" in page.text
+    # le pompier connecté voit la fiche complète
+    card = fire.get(f"/s/{token}").text
+    assert "Protégé Secret" in card and "tel:+22671000001" in card
+    # agent et administrateur peuvent aussi la consulter (test après activation)
+    assert "Protégé Secret" in agent.get(f"/s/{token}").text and "Protégé Secret" in client.get(f"/s/{token}").text
+    # un pompier n'accède ni à l'espace agent, ni à l'administration, ni à l'application mobile
+    for url in ("/agent", "/agent/clients", "/agent/stock", "/admin", "/admin/scans", "/admin/stats-agents"):
+        assert fire.get(url).status_code in (403, 303), url
+    assert fire.get("/agent").status_code == 403 and fire.get("/admin").status_code == 403
+    assert TestClient(app).post("/api/agent/login", json={"email": "sergent-kabore@test.bf", "password": "unmotdepasse1"}).status_code == 403
+    assert fire.get("/pompier").status_code == 200 and "Sergent Kaboré" in fire.get("/pompier").text
+    # la connexion d'un pompier mène à son espace, pas à l'espace agent
+    other = TestClient(app, follow_redirects=False)
+    r = other.post("/connexion", data={"email": "sergent-kabore@test.bf", "password": "unmotdepasse1", "next": "/agent"})
+    assert r.headers["location"] == "/pompier"
+    r = other.post("/connexion", data={"email": "sergent-kabore@test.bf", "password": "unmotdepasse1", "next": f"/s/{token}"})
+    assert r.headers["location"] == f"/s/{token}"
+    # compte désactivé : plus de fiche
+    uid = re.search(r"/admin/agents/(\d+)/statut", client.get("/admin/agents").text.split("sergent-kabore@test.bf")[-1]).group(1)
+    client.post(f"/admin/agents/{uid}/statut", data={"csrf": csrf_of(client.get("/admin/agents").text)})
+    assert "Protégé" not in fire.get(f"/s/{token}").text
+    # traces : refus du visiteur et consultations nominatives
+    with SessionLocal() as db:
+        logs = list(db.scalars(select(ScanLog).join(Sticker).where(Sticker.token == token).order_by(ScanLog.id)))
+        who = {l.user.name if l.user else None for l in logs if l.result == "ok"}
+    assert [l.result for l in logs].count("restricted") >= 2 and "Sergent Kaboré" in who and "Awa Scan" in who
+    journal = client.get("/admin/scans").text
+    assert "Sergent Kaboré" in journal and "Visiteur non autorisé" in journal and "Accès refusé" in journal
+    assert "Sergent Kaboré" in client.get("/admin/export/scans.csv").text
+    # un pompier ne peut pas recevoir de lot d'autocollants
+    tok = csrf_of(client.get("/admin/lots").text)
+    assert client.post("/admin/lots", data={"csrf": tok, "quantity": "2", "agent_id": uid}).status_code == 422

@@ -30,3 +30,5 @@ footer { margin-top: 36px; text-align: center; color: #6c7d74; font-size: 13px; 
 .idcard h3 { margin: 0 0 8px; font-size: 13px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
 .idcard dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0; } .idcard dt { color: var(--muted); } .idcard dd { margin: 0; font-weight: 600; text-align: right; }
 .idcard a { color: var(--text); } .mono { font-family: ui-monospace, Menlo, monospace; letter-spacing: .08em; }
+
+.lead a { color: #6ee7a8; text-decoration: underline; text-underline-offset: 3px; font-weight: 600; }

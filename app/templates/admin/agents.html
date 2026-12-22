@@ -3,7 +3,7 @@
 {% from "_contacts.html" import errors_box %}
 {% block title %}Équipe{% endblock %}
 {% block content %}
-{% set n_admin = rows|selectattr('0.role', 'equalto', 'admin')|list|length %}
+{% set n_fire = rows|selectattr('0.role', 'equalto', 'pompier')|list|length %}
 {% set n_off = rows|rejectattr('0.active')|list|length %}
 <div class="page-head">
   <div><div class="stripe"></div><h1>Équipe</h1><p>Un compte par personne. Désactiver un compte coupe son accès immédiatement.</p></div>
@@ -12,7 +12,7 @@
 <div class="grid g4 team-stats">
   <div class="card stat"><div class="ico">{{ icon('users') }}</div><div><b>{{ rows|length }}</b><span>Comptes</span></div></div>
   <div class="card stat"><div class="ico">{{ icon('check') }}</div><div><b>{{ rows|length - n_off }}</b><span>Actifs</span></div></div>
-  <div class="card stat"><div class="ico yellow">{{ icon('shield') }}</div><div><b>{{ n_admin }}</b><span>Administrateur{{ 's' if n_admin > 1 }}</span></div></div>
+  <div class="card stat"><div class="ico yellow">{{ icon('shield') }}</div><div><b>{{ n_fire }}</b><span>Sapeur{{ 's' if n_fire > 1 }}-pompier{{ 's' if n_fire > 1 }}</span></div></div>
   <div class="card stat"><div class="ico red">{{ icon('power') }}</div><div><b>{{ n_off }}</b><span>Désactivé{{ 's' if n_off > 1 }}</span></div></div>
 </div>
 <div class="team-grid">
@@ -24,15 +24,16 @@
         <h3>{{ u.name }}</h3>
         <a class="mail" href="mailto:{{ u.email }}">{{ u.email }}</a>
       </div>
-      <span class="role {{ u.role }}">{{ 'Admin' if u.is_admin else 'Agent' }}</span>
+      <span class="role {{ u.role }}">{{ u.role_label }}</span>
     </header>
     <div class="meta">
       <div>{{ icon('home') }}<span>{{ u.point_of_sale or 'Point de vente non renseigné' }}</span></div>
       <div>{{ icon('eye') }}<span>Membre depuis le {{ u.created_at|fday }}</span></div>
     </div>
     <div class="nums">
-      <div><b>{{ n }}</b><span>Ventes</span></div>
-      <div><b>{{ stock.get(u.id, 0) }}</b><span>En stock</span></div>
+      {% if u.is_firefighter %}<div><b>{{ scans.get(u.id, 0) }}</b><span>Fiches consultées</span></div><div><b>7 j</b><span>Session</span></div>
+      {% else %}<div><b>{{ n }}</b><span>Ventes</span></div>
+      <div><b>{{ stock.get(u.id, 0) }}</b><span>En stock</span></div>{% endif %}
       <div><span class="badge {{ 'active' if u.active else 'disabled' }}">{{ 'Actif' if u.active else 'Désactivé' }}</span></div>
     </div>
     <footer>
@@ -62,8 +63,8 @@
         <div class="field"><label for="n-name">Nom complet</label><input class="input" id="n-name" name="name" required maxlength="80" value="{{ f.name or '' }}"></div>
         <div class="field"><label for="n-email">E-mail</label><input class="input" id="n-email" type="email" name="email" required value="{{ f.email or '' }}"></div>
         <div class="field"><label for="n-pos">Point de vente</label><input class="input" id="n-pos" name="point_of_sale" maxlength="80" value="{{ f.point_of_sale or '' }}" placeholder="Ex. Marché de Ouaga 2000"></div>
-        <div class="field"><label for="n-role">Rôle</label><select class="input" id="n-role" name="role"><option value="agent">Agent de terrain</option><option value="admin" {{ 'selected' if f.role == 'admin' }}>Administrateur</option></select></div>
-        <div class="field full"><label for="n-pw">Mot de passe provisoire</label><input class="input" id="n-pw" type="password" name="password" required minlength="10" autocomplete="new-password"><span class="hint">10 caractères minimum. L'application mobile est réservée au rôle Agent.</span></div>
+        <div class="field"><label for="n-role">Rôle</label><select class="input" id="n-role" name="role"><option value="agent">Agent de terrain</option><option value="pompier" {{ 'selected' if f.role == 'pompier' }}>Sapeur-pompier</option><option value="admin" {{ 'selected' if f.role == 'admin' }}>Administrateur</option></select></div>
+        <div class="field full"><label for="n-pw">Mot de passe provisoire</label><input class="input" id="n-pw" type="password" name="password" required minlength="10" autocomplete="new-password"><span class="hint">10 caractères minimum. L'application mobile est réservée aux agents. Un sapeur-pompier peut seulement consulter les fiches d'urgence en scannant un casque.</span></div>
       </div>
       <div class="row" style="justify-content:flex-end;margin-top:6px"><a class="btn" href="#">Annuler</a><button class="btn primary">{{ icon('plus') }} Créer le compte</button></div>
     </form>

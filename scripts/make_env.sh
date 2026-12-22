@@ -16,6 +16,7 @@ ADMIN_EMAIL=$2
 ADMIN_PASSWORD=$ADMIN_PASSWORD
 BACKUP_KEEP_DAYS=14
 COMMISSION_FCFA=0
+EMERGENCY_NUMBER=18
 ENV
 echo "Fichier .env.production créé (droits 600)."
 echo "Mot de passe administrateur initial : $ADMIN_PASSWORD"

@@ -14,7 +14,7 @@
 <form method="post" id="wizard" enctype="multipart/form-data" novalidate autocomplete="off" style="margin-top:18px">
   {{ csrf_field(csrf) }}
   <section class="card wizard-step current">
-    <div class="card-head"><div><h2>Informations du client</h2><p class="muted">Le nom, la photo, l'âge, le téléphone, le groupe sanguin et l'allergie seront visibles par la personne qui scanne le casque.</p></div></div>
+    <div class="card-head"><div><h2>Informations du client</h2><p class="muted">Le nom, la photo, l'âge, le téléphone, le groupe sanguin et l'allergie seront visibles par les sapeurs-pompiers qui scannent le casque.</p></div></div>
     <div class="photo-field">
       <div class="photo-frame"><i class="tl"></i><i class="tr"></i><i class="bl"></i><i class="br"></i>
         <label for="photo" class="photo-preview" id="photo-preview">{{ silhouette() }}<span>Cliquez ici pour choisir la photo</span></label></div>
@@ -47,7 +47,7 @@
       <div class="box"><h3>Client</h3><img id="recap-photo" class="recap-photo" alt="" hidden><ul id="recap-who" style="padding-left:18px;margin:0"></ul></div>
       <div class="box"><h3>Contacts d'urgence</h3><ul id="recap-contacts" style="padding-left:18px;margin:0"></ul></div>
       <div class="full"><label class="check"><input type="checkbox" name="consent" required>
-        <span><b>Le client est d'accord.</b> Il accepte que ces informations s'affichent à toute personne qui scanne son casque, et il préviendra ses contacts qu'ils figurent sur l'autocollant. Son nom complet, sa photo, sa date de naissance, son téléphone et la fin de son numéro de pièce d'identité s'affichent aussi.</span></label></div>
+        <span><b>Le client est d'accord.</b> Il accepte que ces informations s'affichent aux sapeurs-pompiers qui scannent son casque, et il préviendra ses contacts qu'ils figurent sur l'autocollant. Son nom complet, sa photo, sa date de naissance, son téléphone et la fin de son numéro de pièce d'identité s'affichent aussi aux pompiers. Un simple passant ne voit rien.</span></label></div>
     </div>
     <div class="wizard-nav"><button type="button" class="btn lg" data-prev>{{ icon('left') }} Modifier</button><button type="button" class="btn primary lg" data-next>Tout est correct {{ icon('right') }}</button></div>
   </section>

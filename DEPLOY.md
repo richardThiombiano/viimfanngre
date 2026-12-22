@@ -50,6 +50,7 @@ Le script crée `.env.production` avec un mot de passe PostgreSQL, une `SECRET_K
 
 Réglages facultatifs de `.env.production` :
 - `COMMISSION_FCFA` : commission par activation proposée par défaut sur la page **Commissions** (0 si absent). Elle reste modifiable sur la page. Après un changement : `scripts/prod.sh up -d` (recrée l'application, sans toucher aux données).
+- `EMERGENCY_NUMBER` : numéro des secours affiché aux visiteurs qui scannent un casque (18 par défaut). À vérifier avant la mise en service.
 - `BACKUP_KEEP_DAYS` : nombre de jours de sauvegardes conservées (14 par défaut).
 ## 5. Démarrer
 
@@ -67,7 +68,8 @@ Si le certificat n'est pas obtenu, la cause est presque toujours le DNS (le doma
 - [ ] Un client de test enregistré de bout en bout, **autocollant imprimé et QR code scanné avec un vrai téléphone** (le QR code d'environ 4 cm se lit bien ?).
 - [ ] La page de scan s'ouvre sur un téléphone en 4G, sans Wi-Fi.
 - [ ] Le test de restauration ci-dessous a été fait une fois.
-- [ ] Le dossier de présentation est corrigé : il dit que la plateforme ne collecte « ni photo ». Elle collecte maintenant la photo, la date de naissance, le numéro de pièce d'identité et affiche nom, photo, âge et téléphone au scan.
+- [ ] Un compte **sapeur-pompier** est créé dans Équipe et testé : scan d'un autocollant activé avec ce compte (fiche visible), puis sans compte (page « réservée aux secours » et numéro d'appel correct).
+- [ ] Le dossier de présentation est corrigé : il dit que la plateforme ne collecte « ni photo ». Elle collecte maintenant la photo, la date de naissance, le numéro de pièce d'identité et affiche nom, photo, âge et téléphone au scan, uniquement aux sapeurs-pompiers connectés.
 - [ ] Les formalités auprès de la **CIL** sont engagées (loi n° 001-2021/AN).
 - [ ] Les clients de test sont supprimés (fiche client, bouton « Supprimer les données »).
 - [ ] Une surveillance externe est configurée (voir plus bas).

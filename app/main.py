@@ -32,6 +32,7 @@ def migrate() -> None:
                       "photo_path": "VARCHAR(60) DEFAULT ''"},
         "payments": {"provider": "VARCHAR(20) DEFAULT ''"},
         "stickers": {"batch_id": "INTEGER REFERENCES batches(id)", "activated_at": "TIMESTAMP"},
+        "scan_logs": {"user_id": "INTEGER REFERENCES users(id)"},
     }
     insp = inspect(engine)
     with engine.begin() as conn:
