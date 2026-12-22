@@ -64,7 +64,7 @@
         <div class="field"><label for="n-email">E-mail</label><input class="input" id="n-email" type="email" name="email" required value="{{ f.email or '' }}"></div>
         <div class="field"><label for="n-pos">Point de vente</label><input class="input" id="n-pos" name="point_of_sale" maxlength="80" value="{{ f.point_of_sale or '' }}" placeholder="Ex. Marché de Ouaga 2000"></div>
         <div class="field"><label for="n-role">Rôle</label><select class="input" id="n-role" name="role"><option value="agent">Agent de terrain</option><option value="pompier" {{ 'selected' if f.role == 'pompier' }}>Sapeur-pompier</option><option value="admin" {{ 'selected' if f.role == 'admin' }}>Administrateur</option></select></div>
-        <div class="field full"><label for="n-pw">Mot de passe provisoire</label><input class="input" id="n-pw" type="password" name="password" required minlength="10" autocomplete="new-password"><span class="hint">10 caractères minimum. L'application mobile est réservée aux agents. Un sapeur-pompier peut seulement consulter les fiches d'urgence en scannant un casque.</span></div>
+        <div class="field full"><label for="n-pw">Mot de passe provisoire</label><input class="input" id="n-pw" type="password" name="password" required minlength="10" autocomplete="new-password"><span class="hint">10 caractères minimum. Agents et sapeurs-pompiers se connectent uniquement avec l'application mobile VIIM. Le site est réservé aux administrateurs.</span></div>
       </div>
       <div class="row" style="justify-content:flex-end;margin-top:6px"><a class="btn" href="#">Annuler</a><button class="btn primary">{{ icon('plus') }} Créer le compte</button></div>
     </form>

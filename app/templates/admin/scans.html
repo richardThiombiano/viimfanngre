@@ -17,7 +17,7 @@
   <div class="presets">{% for label, a, b in presets %}<a class="chip-link {{ 'on' if a == du and b == au }}" href="/admin/scans{{ '?du=' ~ a ~ '&au=' ~ b if a }}">{{ label }}</a>{% endfor %}</div>
 </div>
 <div class="grid g4" style="margin-top:18px">
-  <div class="card stat"><div class="ico">{{ icon('eye') }}</div><div><b>{{ total }}</b><span>Scans</span></div></div>
+  <div class="card stat"><div class="ico">{{ icon('eye') }}</div><div><b>{{ total }}</b><span>Scans et appels</span></div></div>
   <div class="card stat"><div class="ico yellow">{{ icon('check') }}</div><div><b>{{ by_result.get('ok', 0) }}</b><span>Scans réussis</span></div></div>
   <div class="card stat"><div class="ico red">{{ icon('alert') }}</div><div><b>{{ by_result.get('inactive', 0) }}</b><span>Autocollants inactifs</span></div></div>
   <div class="card stat"><div class="ico yellow">{{ icon('eye') }}</div><div><b>{{ by_result.get('restricted', 0) }}</b><span>Accès refusés (non pompiers)</span></div></div>

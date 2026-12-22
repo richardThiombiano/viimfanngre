@@ -58,16 +58,18 @@ def redirect(url: str, status: int = 303) -> RedirectResponse:
     return RedirectResponse(url, status_code=status)
 
 
+WEB_ONLY_ADMIN_MESSAGE = ("Cet espace web est réservé aux administrateurs. "
+                          "Agents et sapeurs-pompiers : utilisez l'application mobile VIIM.")
 def session_limit(user: User) -> int:
-    return config.FIREFIGHTER_SESSION_MAX_AGE if user.is_firefighter else config.SESSION_MAX_AGE
+    return config.SESSION_MAX_AGE
 def set_session(response, name: str, data: dict, max_age: int | None = None) -> None:
     response.set_cookie(name, make_cookie(data), max_age=max_age or config.SESSION_MAX_AGE, httponly=True,
                         samesite="lax", secure=config.COOKIE_SECURE, path="/")
 def session_user(request: Request, db: Session) -> tuple[User | None, dict | None]:
-    """Compte de l'équipe connecté (agent, administrateur ou pompier), avec la durée de session propre à son rôle."""
-    sess = read_cookie(request.cookies.get(SESSION_COOKIE), config.FIREFIGHTER_SESSION_MAX_AGE)
+    """Administrateur connecté sur le site. Les agents et les sapeurs-pompiers n'ont pas d'accès web : ils utilisent l'application mobile."""
+    sess = read_cookie(request.cookies.get(SESSION_COOKIE), config.SESSION_MAX_AGE)
     user = db.get(User, sess["uid"]) if sess and "uid" in sess else None
-    if not user or not user.active:
+    if not user or not user.active or not user.is_admin:
         return None, None
     if time.time() - sess.get("iat", 0) > session_limit(user):
         return None, None
@@ -92,8 +94,6 @@ async def require_agent(request: Request, db: Session = Depends(get_db)) -> User
     if not user:
         nxt = request.url.path if request.method == "GET" else "/agent"
         raise NeedLogin(f"/connexion?next={nxt}")
-    if user.is_firefighter:
-        raise HTTPException(403, "Ce compte sert uniquement à consulter les fiches d'urgence en scannant un casque.")
     request.state.session, request.state.user = sess, user
     await _check_csrf(request, sess)
     return user

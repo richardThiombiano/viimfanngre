@@ -85,8 +85,8 @@ def test_full_registration_scan_and_client_space(client):
     # le code n'est montré qu'une fois
     assert 'class="code"' not in client.get(loc).text
 
-    # page de scan : réservée aux sapeurs-pompiers connectés
-    pub = _firefighter(client, email="pompier-main@test.bf")
+    # page de scan : sur le site, seul l'administrateur connecté voit la fiche
+    pub = client  # l'administrateur connecté voit la fiche sur le site
     s = pub.get(f"/s/{token}")
     assert s.status_code == 200
     assert "Issa Sawadogo" in s.text and "/photo" not in s.text  # sans photo : initiale
@@ -94,8 +94,12 @@ def test_full_registration_scan_and_client_space(client):
     t, b = date.today(), date(1990, 5, 14)
     age = t.year - b.year - ((t.month, t.day) < (b.month, b.day))
     assert f"{age} ans" in s.text and "14/05/1990" in s.text
-    assert "B1234567" not in s.text and "•••••567" in s.text and "+226 70 12 34 56" in s.text
+    assert "B1234567" not in s.text and "•••••567" in s.text
     assert "tel:+22671000001" in s.text and "O+" in s.text
+    # les numéros ne sont jamais affichés : seuls le nom, le lien et le bouton d'appel apparaissent
+    visible = re.sub(r"<[^>]+>", " ", s.text)
+    assert not re.search(r"\d{2}[ .]?\d{2}[ .]?\d{2}[ .]?\d{2}", visible) and "+226" not in visible
+    assert "Aminata" in visible and "Épouse" in visible and "Appeler" in visible
     assert s.headers["cache-control"] == "no-store"
     assert pub.get("/s/inconnu").status_code == 404
 
@@ -153,23 +157,29 @@ def test_replace_and_deactivate(client):
     assert "tel:" in client.get(f"/s/{new}").text
 
 
-def test_agent_cannot_use_admin_and_admin_manages_team(client):
+def test_web_is_admin_only_and_agents_use_mobile(client):
+    import time
+    from app import security
     login(client)
-    tok = csrf_of(client.get("/admin/agents").text)
-    r = client.post("/admin/agents", data={"csrf": tok, "name": "Awa Traoré", "email": "awa@test.bf",
-                                           "password": "unmotdepasse1", "point_of_sale": "Ouaga 2000", "role": "agent"})
-    assert r.status_code == 303
-    agent = TestClient(app, follow_redirects=False)
-    assert login(agent, "awa@test.bf", "unmotdepasse1").status_code == 303
-    assert agent.get("/agent").status_code == 200
-    assert agent.get("/admin").status_code == 403
-    assert agent.get("/admin/export/clients.csv").status_code == 403
-    # agent désactivé : plus d'accès
+    agent_id = _account(client, "Awa Traoré", "awa@test.bf", "agent")
+    web = TestClient(app, follow_redirects=False)
+    # identifiants corrects mais rôle agent : aucune session web
+    r = web.post("/connexion", data={"email": "awa@test.bf", "password": "unmotdepasse1"})
+    assert r.status_code == 403 and "réservé aux administrateurs" in r.text and not web.cookies.get("viim_session")
+    assert web.post("/connexion", data={"email": "awa@test.bf", "password": "faux"}).status_code == 401
+    for url in ("/agent", "/agent/stock", "/admin", "/admin/export/clients.csv"):
+        assert web.get(url).status_code == 303, url
+    # même une session web qui existerait déjà pour un agent est refusée
+    web.cookies.set("viim_session", security.make_cookie({"uid": agent_id, "csrf": "x", "iat": int(time.time())}))
+    assert web.get("/agent").status_code == 303 and web.get("/admin").status_code == 303
+    # l'agent travaille avec l'application mobile
+    m = Mobile("awa@test.bf")
+    assert m.get("/api/agent/me").status_code == 200
+    assert m.web("/admin") == 303 and m.web("/agent") == 303
+    # compte désactivé : plus d'accès
     uid = re.search(r"/admin/agents/(\d+)/statut", client.get("/admin/agents").text.split("awa@test.bf")[-1]).group(1)
-    client.post(f"/admin/agents/{uid}/statut", data={"csrf": tok})
-    assert agent.get("/agent").status_code == 303
-
-
+    client.post(f"/admin/agents/{uid}/statut", data={"csrf": csrf_of(client.get("/admin/agents").text)})
+    assert m.get("/api/agent/me").status_code == 401
 def test_admin_dashboard_exports_and_delete(client):
     login(client)
     customer_form(client, phone="67 00 00 01", first_name="=cmd")
@@ -215,11 +225,10 @@ def test_photo_upload_private_and_cleaned(client):
 
     # la photo et la pièce d'identité ne sont jamais publiques
     token = re.search(r"/s/([A-Za-z0-9_\-]+)", client.get(f"/agent/clients/{cid}/remise").text).group(1)
-    fire = _firefighter(client, email="pompier-photo@test.bf")
-    scan = fire.get(f"/s/{token}").text
+    scan = client.get(f"/s/{token}").text
     assert f"/s/{token}/photo" in scan and "B1234567" not in scan and "•••••567" in scan
     assert TestClient(app, follow_redirects=False).get(f"/s/{token}/photo").status_code == 404  # visiteur : pas de photo
-    pp = fire.get(f"/s/{token}/photo")
+    pp = client.get(f"/s/{token}/photo")
     assert pp.status_code == 200 and pp.headers["content-type"] == "image/jpeg" and pp.headers["cache-control"] == "no-store"
     assert TestClient(app, follow_redirects=False).get("/s/inconnu/photo").status_code == 404
     # autocollant désactivé : la photo n'est plus servie
@@ -255,30 +264,45 @@ def test_migration_adds_columns_to_old_database():
     finally:
         main.engine = old
     assert {"birth_date", "id_number", "photo_path"} <= cols
-def _firefighter(admin, name="Capitaine Test", email="pompier-test@test.bf"):
-    """Compte sapeur-pompier (créé par l'administrateur) déjà connecté."""
+class Mobile:
+    """Agent ou sapeur-pompier qui utilise l'application mobile : l'API avec un jeton, jamais le site."""
+    def __init__(self, email, password="unmotdepasse1"):
+        self.api = TestClient(app, follow_redirects=False)
+        r = self.api.post("/api/agent/login", json={"email": email, "password": password})
+        assert r.status_code == 200, r.text
+        self.h = {"Authorization": "Bearer " + r.json()["token"]}
+    def get(self, url, **kw):
+        return self.api.get(url, headers=self.h, **kw)
+    def post(self, url, **kw):
+        return self.api.post(url, headers=self.h, **kw)
+    def activate(self, token, phone, **extra):
+        data = {"first_name": "Issa", "last_name": "Sawadogo", "phone": phone, "birth_date": "1990-05-14",
+                "contact_name": ["Aminata"], "contact_relation": ["Épouse"], "contact_phone": ["71 00 00 01"],
+                "consent": "on", "method": "especes"}
+        data.update(extra)
+        return self.post(f"/api/agent/stickers/{token}/activate", data=data)
+    def lookup(self, token):
+        return self.get("/api/agent/stickers/lookup", params={"scan": f"https://x/s/{token}"}).json()["state"]
+    def emergency(self, token):
+        return self.get("/api/agent/emergency", params={"scan": token})
+    def web(self, url):
+        """Statut renvoyé par le site quand on présente ce jeton : le site n'est ouvert qu'aux administrateurs."""
+        return TestClient(app, follow_redirects=False).get(url, headers=self.h).status_code
+def _account(admin, name, email, role):
     tok = csrf_of(admin.get("/admin/agents").text)
     admin.post("/admin/agents", data={"csrf": tok, "name": name, "email": email, "password": "unmotdepasse1",
-                                      "point_of_sale": "Caserne centrale", "role": "pompier"})
-    c = TestClient(app, follow_redirects=False)
-    assert login(c, email, "unmotdepasse1").status_code == 303
-    return c
-def _make_agent(admin, name, email):
-    tok = csrf_of(admin.get("/admin/agents").text)
-    admin.post("/admin/agents", data={"csrf": tok, "name": name, "email": email,
-                                      "password": "unmotdepasse1", "point_of_sale": "Terrain", "role": "agent"})
-    c = TestClient(app, follow_redirects=False)
-    assert login(c, email, "unmotdepasse1").status_code == 303
+                                      "point_of_sale": "Terrain", "role": role})
     from app.db import SessionLocal
     from app.models import User
     from sqlalchemy import select
     with SessionLocal() as db:
-        return c, db.scalar(select(User.id).where(User.email == email))
-def _activation_data(c, url, phone):
-    tok = csrf_of(c.get(url).text)
-    return {"csrf": tok, "first_name": "Issa", "last_name": "Sawadogo", "phone": phone,
-            "birth_date": "1990-05-14", "contact_name": ["Aminata"], "contact_relation": ["Épouse"],
-            "contact_phone": ["71 00 00 01"], "consent": "on", "method": "especes"}
+        return db.scalar(select(User.id).where(User.email == email))
+def _make_agent(admin, name, email):
+    uid = _account(admin, name, email, "agent")
+    return Mobile(email), uid
+def _firefighter(admin, name="Capitaine Test", email="pompier-test@test.bf"):
+    _account(admin, name, email, "pompier")
+    return Mobile(email)
 def test_blank_stickers_batch_activation_and_void(client):
     from app.db import SessionLocal
     from app.models import Sticker
@@ -286,58 +310,54 @@ def test_blank_stickers_batch_activation_and_void(client):
     login(client)
     awa, awa_id = _make_agent(client, "Awa Test", "awa-lot@test.bf")
     moussa, _ = _make_agent(client, "Moussa Test", "moussa-lot@test.bf")
+    fire = _firefighter(client, email="pompier-lot@test.bf")
     tok = csrf_of(client.get("/admin/lots").text)
-    # validation + agent obligatoire
     assert client.post("/admin/lots", data={"csrf": tok, "quantity": "0", "agent_id": ""}).status_code == 422
     r = client.post("/admin/lots", data={"csrf": tok, "quantity": "5", "agent_id": str(awa_id), "label": "Marché"})
     assert r.status_code == 303
     lot_url = r.headers["location"]
     page = client.get(lot_url).text
     assert "Marché" in page and page.count("VF-") >= 5
-    # planche PDF : n par page
     for n in (6, 20):
         pdf = client.get(f"{lot_url}/planche.pdf?par_page={n}")
         assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
-    assert not any(client.get(f"{lot_url}/planche.pdf?par_page=999").status_code != 200 for _ in [0])
+    assert client.get(f"{lot_url}/planche.pdf?par_page=999").status_code == 200  # valeur invalide : défaut
     with SessionLocal() as db:
-        toks = [s.token for s in db.scalars(select(Sticker).where(Sticker.batch_id == int(lot_url.rsplit('/', 1)[1])))]
-        ids = [s.id for s in db.scalars(select(Sticker).where(Sticker.token.in_(toks)).order_by(Sticker.id))]
-    # scan public : page vierge, aucune information
+        rows = list(db.scalars(select(Sticker).where(Sticker.batch_id == int(lot_url.rsplit('/', 1)[1])).order_by(Sticker.id)))
+        toks, ids = [s.token for s in rows], [s.id for s in rows]
+    # scan par un visiteur : page vierge, aucune information
     anon = TestClient(app, follow_redirects=False)
     blank = anon.get(f"/s/{toks[0]}")
     assert blank.status_code == 200 and "non activé" in blank.text and "Issa" not in blank.text
     assert anon.get(f"/s/{toks[0]}/photo").status_code == 404
     assert anon.get(f"/agent/activer/{toks[0]}").status_code == 303  # connexion requise
-    # l'agent du lot scanne : redirigé vers l'activation ; un autre agent est refusé
-    assert awa.get(f"/s/{toks[0]}").headers["location"] == f"/agent/activer/{toks[0]}"
-    assert moussa.get(f"/agent/activer/{toks[0]}").status_code == 403
-    assert "Mon stock" in awa.get("/agent/stock").text and "VF-" in awa.get("/agent/stock").text
-    # activation
-    url = f"/agent/activer/{toks[0]}"
-    r = awa.post(url, data=_activation_data(awa, url, "70 55 00 01"))
-    assert r.status_code == 303 and r.headers["location"].endswith("/remise")
-    assert "Autocollant" in awa.get(r.headers["location"]).text
-    stock_page = awa.get("/agent/stock").text
-    assert "Activés" in stock_page and "Mon stock" in stock_page
-    assert "Issa Sawadogo" in awa.get("/agent/stock?onglet=actives").text
-    scan = _firefighter(client, email="pompier-lot@test.bf").get(f"/s/{toks[0]}")
-    assert "Issa Sawadogo" in scan.text and "Aminata" in scan.text
-    assert "Issa" not in anon.get(f"/s/{toks[0]}").text  # un visiteur ne voit rien
+    # l'administrateur qui scanne un autocollant vierge arrive sur l'activation (web)
+    assert client.get(f"/s/{toks[0]}").headers["location"] == f"/agent/activer/{toks[0]}"
+    # agents : seul l'agent du lot peut activer (application mobile)
+    assert awa.lookup(toks[0]) == "activable" and moussa.lookup(toks[0]) == "autre_agent"
+    assert moussa.activate(toks[0], "70 55 00 09").status_code == 409
+    r = awa.activate(toks[0], "70 55 00 01")
+    assert r.status_code == 201 and r.json()["access_code"]
+    # la fiche est lisible par un pompier (application) et par l'administrateur (site), pas par un visiteur
+    e = fire.emergency(toks[0]).json()
+    assert e["state"] == "ok" and e["full_name"] == "Issa Sawadogo" and e["contacts"][0]["name"] == "Aminata"
+    assert "Issa Sawadogo" in client.get(f"/s/{toks[0]}").text
+    assert "Issa" not in anon.get(f"/s/{toks[0]}").text
     # déjà activé : plus activable
-    assert awa.get(url).status_code == 400
+    assert awa.lookup(toks[0]) == "deja_active" and awa.activate(toks[0], "70 55 00 02").status_code == 409
     # annulation d'un autocollant en stock, puis du reste du lot
     tok = csrf_of(client.get(lot_url).text)
     assert client.post(f"/admin/autocollants/{ids[1]}/annuler", data={"csrf": tok}).status_code == 303
     assert "inactif" in anon.get(f"/s/{toks[1]}").text.lower() or "désactivé" in anon.get(f"/s/{toks[1]}").text
-    assert awa.get(f"/agent/activer/{toks[1]}").status_code == 400
+    assert awa.lookup(toks[1]) == "annule"
     assert client.post(f"/admin/autocollants/{ids[0]}/annuler", data={"csrf": tok}).status_code == 400
     assert client.post(f"{lot_url}/annuler-stock", data={"csrf": tok}).status_code == 303
     with SessionLocal() as db:
         st = {s.id: s.status for s in db.scalars(select(Sticker).where(Sticker.id.in_(ids)))}
     assert st[ids[0]] == "active" and all(st[i] == "void" for i in ids[1:])
     assert client.get(f"{lot_url}/planche.pdf").status_code == 400  # plus rien en stock
-    # un agent ne peut pas gérer les lots
-    assert awa.get("/admin/lots").status_code == 403
+    # un agent ne gère pas les lots : le site lui est fermé
+    assert awa.web("/admin/lots") == 303
 def test_migration_makes_sticker_customer_optional():
     import sqlite3
     from sqlalchemy import create_engine, inspect
@@ -405,7 +425,10 @@ def test_mobile_api_agents_only_activation(client):
     files = {"photo": ("p.png", png_bytes(), "image/png")}
     r = api.post(f"/api/agent/stickers/{toks[0]}/activate", data=data, files=files, headers=h)
     assert r.status_code == 201 and re.fullmatch(r"[A-Z2-9]{4}-[A-Z2-9]{4}", r.json()["access_code"])
-    assert "Issa Sawadogo" in _firefighter(client, email="pompier-mob@test.bf").get(f"/s/{toks[0]}").text
+    fire = _firefighter(client, email="pompier-mob@test.bf")
+    assert fire.emergency(toks[0]).json()["full_name"] == "Issa Sawadogo"
+    assert api.get("/api/agent/emergency", params={"scan": toks[0]}, headers=h).status_code == 403  # agent : pas de fiche
+    assert fire.get("/api/agent/options").status_code == 403 and fire.post(f"/api/agent/stickers/{toks[0]}/activate", data=data).status_code == 403
     assert api.post(f"/api/agent/stickers/{toks[0]}/activate", data={**data, "phone": "70 66 00 02"}, headers=h).status_code == 409
     assert api.get("/api/agent/stickers/lookup", params={"scan": scan}, headers=h).json()["state"] == "deja_active"
     # compte désactivé : le jeton cesse de fonctionner aussitôt
@@ -423,8 +446,7 @@ def test_agent_commission_stats_and_export(client):
     with SessionLocal() as db:
         toks = [s.token for s in db.scalars(select(Sticker).where(Sticker.batch_id == int(lot.rsplit('/', 1)[1])).order_by(Sticker.id))]
     for i, t in enumerate(toks):
-        url = f"/agent/activer/{t}"
-        assert awa.post(url, data=_activation_data(awa, url, f"70 77 00 0{i}")).status_code == 303
+        assert awa.activate(t, f"70 77 00 0{i}").status_code == 201
     from app import config
     config.COMMISSION_FCFA = 500
     page = client.get("/admin/statistiques?commission=9999")  # le paramètre n'a plus d'effet
@@ -437,11 +459,9 @@ def test_agent_commission_stats_and_export(client):
     assert client.get("/admin/statistiques?du=pas-une-date").status_code == 200
     csv = client.get("/admin/export/activations.csv")
     assert csv.status_code == 200 and "Awa Commission" in csv.text and "VF-" in csv.text
-    # réservé à l'administrateur
     config.COMMISSION_FCFA = 0
     assert "Aucune commission n'est définie" in client.get("/admin/statistiques").text
-    assert awa.get("/admin/statistiques").status_code == 403
-    assert awa.get("/admin/export/activations.csv").status_code == 403
+    assert awa.web("/admin/statistiques") == 303 and awa.web("/admin/export/activations.csv") == 303
 def test_global_stock_view_admin_only(client):
     from app.db import SessionLocal
     from app.models import Sticker
@@ -456,21 +476,16 @@ def test_global_stock_view_admin_only(client):
     with SessionLocal() as db:
         first = db.scalar(select(Sticker).where(Sticker.batch_id == int(lots[awa_id].rsplit('/', 1)[1])).order_by(Sticker.id))
         tk = first.token
-    url = f"/agent/activer/{tk}"
-    assert awa.post(url, data=_activation_data(awa, url, "70 88 00 01")).status_code == 303
-    # administrateur : vue globale avec les deux agents et « Activé par »
+    assert awa.activate(tk, "70 88 00 01").status_code == 201
     page = client.get("/agent/stock").text
     assert "Stock global" in page and "Awa Globale" in page and "Moussa Globale" in page
     assert "Activé par" in client.get("/agent/stock?onglet=actives").text
     assert "Issa Sawadogo" in client.get("/agent/stock?onglet=actives").text and "Issa Sawadogo" not in page
-    # filtre par agent
     only = client.get(f"/agent/stock?agent={moussa_id}").text
     assert page.count("/agent/activer/") > only.count("/agent/activer/") == 2
     assert client.get("/agent/stock?agent=abc").status_code == 200  # filtre invalide ignoré
-    # un agent ne voit que son stock et ne peut pas élargir avec ?agent=
-    mine = awa.get(f"/agent/stock?agent={moussa_id}").text
-    assert "Moussa Globale" not in mine and "Par agent" not in mine and "Mon stock" in mine
-    assert mine.count("/agent/activer/") == 2  # 3 autocollants moins 1 activé
+    # le stock n'existe que sur le site (administrateur) : un agent n'y accède pas
+    assert awa.web("/agent/stock") == 303 and awa.web(f"/agent/stock?agent={moussa_id}") == 303
 def test_stock_tabs_and_pagination(client):
     login(client)
     _, agent_id = _make_agent(client, "Awa Pages", "awa-pages@test.bf")
@@ -490,7 +505,7 @@ def test_scan_journal_date_filter_pagination_and_export(client):
     from sqlalchemy import select
     login(client)
     customer_form(client, phone="66 00 00 77")
-    total_of = lambda url: int(re.search(r"<b>(\d+)</b><span>Scans</span>", client.get(url).text).group(1))
+    total_of = lambda url: int(re.search(r"<b>(\d+)</b><span>Scans et appels</span>", client.get(url).text).group(1))
     today = datetime.utcnow().date().isoformat()
     before_all, before_today = total_of("/admin/scans"), total_of(f"/admin/scans?du={today}&au={today}")
     with SessionLocal() as db:
@@ -546,8 +561,7 @@ def test_agent_statistics_global_and_per_agent(client):
     with SessionLocal() as db:
         toks = [s.token for s in db.scalars(select(Sticker).where(Sticker.batch_id == int(lot.rsplit('/', 1)[1])).order_by(Sticker.id))]
     for i, t in enumerate(toks[:2]):
-        url = f"/agent/activer/{t}"
-        assert awa.post(url, data=_activation_data(awa, url, f"70 99 00 0{i}")).status_code == 303
+        assert awa.activate(t, f"70 99 00 0{i}").status_code == 201
     page = client.get("/admin/stats-agents")
     assert page.status_code == 200 and "Tous les agents" in page.text
     assert "Awa Stats" in page.text and "Moussa Stats" in page.text      # classement : actif et sans activation
@@ -561,7 +575,7 @@ def test_agent_statistics_global_and_per_agent(client):
     assert old.status_code == 200 and "par mois" in old.text
     assert client.get("/admin/stats-agents?du=zzz&au=yyy&agent=abc").status_code == 200       # entrées invalides ignorées
     assert client.get("/admin/stats-agents?agent=999999").status_code == 200
-    assert awa.get("/admin/stats-agents").status_code == 403                                  # réservé à l'administrateur
+    assert awa.web("/admin/stats-agents") == 303                                              # réservé à l'administrateur
 def test_agent_statistics_counts_active_days_correctly(client):
     from datetime import datetime, timedelta
     from app.db import SessionLocal
@@ -580,7 +594,7 @@ def test_agent_statistics_counts_active_days_correctly(client):
     assert "<b>4</b><span>Activations" in page
 def test_stock_disabled_tab_lists_deactivated_stickers(client):
     from app.db import SessionLocal
-    from app.models import Customer, Sticker
+    from app.models import Customer, Sticker, StickerEvent
     from sqlalchemy import select
     login(client)
     awa, awa_id = _make_agent(client, "Awa Désactive", "awa-off@test.bf")
@@ -588,34 +602,25 @@ def test_stock_disabled_tab_lists_deactivated_stickers(client):
     lot = client.post("/admin/lots", data={"csrf": tok, "quantity": "2", "agent_id": str(awa_id)}).headers["location"]
     with SessionLocal() as db:
         toks = [s.token for s in db.scalars(select(Sticker).where(Sticker.batch_id == int(lot.rsplit('/', 1)[1])).order_by(Sticker.id))]
-    url = f"/agent/activer/{toks[0]}"
-    resp = awa.post(url, data={**_activation_data(awa, url, "70 31 00 01"), "first_name": "Désactivé", "last_name": "DuLot"})
-    cid = int(re.search(r"/clients/(\d+)/remise", resp.headers["location"]).group(1))
-    # un client de l'ancien parcours (autocollant hors lot), désactivé aussi
+    r = awa.activate(toks[0], "70 31 00 01", first_name="Désactivé", last_name="DuLot")
+    cid = r.json()["customer_id"]
+    # un client de l'ancien parcours (autocollant hors lot), enregistré par l'administrateur
     customer_form(client, phone="70 31 00 02", first_name="Désactivé", last_name="HorsLot")
     with SessionLocal() as db:
         old_cid = db.scalar(select(Customer.id).where(Customer.phone == "+22670310002"))
     page = client.get("/agent/stock?onglet=desactives").text
     assert "DuLot" not in page and "HorsLot" not in page  # rien n'est encore désactivé
-    # désactivations : l'agent désactive celui de son lot, l'administrateur l'autre
-    awa.post(f"/agent/clients/{cid}/statut", data={"csrf": csrf_of(awa.get(f"/agent/clients/{cid}").text)})
-    client.post(f"/agent/clients/{old_cid}/statut", data={"csrf": csrf_of(client.get(f"/agent/clients/{old_cid}").text)})
+    for c_id in (cid, old_cid):
+        client.post(f"/agent/clients/{c_id}/statut", data={"csrf": csrf_of(client.get(f"/agent/clients/{c_id}").text)})
     page = client.get("/agent/stock?onglet=desactives").text
     assert "DuLot" in page and "HorsLot" in page and "Hors lot" in page and "Désactivé</span>" in page
     # date et auteur de chaque désactivation sont enregistrés
-    assert "Awa Désactive" in page and "Administrateur" in page and "Avant l'historique" not in page
-    from app.models import StickerEvent
+    assert "Administrateur" in page and "Avant l'historique" not in page
     with SessionLocal() as db:
         events = list(db.scalars(select(StickerEvent).order_by(StickerEvent.id)))
     assert [e.action for e in events[-2:]] == ["disabled", "disabled"] and all(e.at for e in events[-2:])
-    assert re.search(r"Désactivés <span class=\"count\">\d+</span>", page)
-    # filtré sur un agent : seulement les siens
     only = client.get(f"/agent/stock?onglet=desactives&agent={awa_id}").text
     assert "DuLot" in only and "HorsLot" not in only
-    # l'agent ne voit que ses propres désactivés
-    mine = awa.get("/agent/stock?onglet=desactives").text
-    assert "DuLot" in mine and "HorsLot" not in mine
-    # le désactivé n'est plus lisible au scan
     assert "désactivé" in TestClient(app).get(f"/s/{toks[0]}").text.lower()
     assert "Aucun autocollant désactivé" in client.get(f"/agent/stock?onglet=desactives&agent={awa_id + 999}").text
 def test_sticker_history_client_toggle_and_reactivation(client):
@@ -646,7 +651,7 @@ def test_sticker_history_client_toggle_and_reactivation(client):
     assert client.post(f"/agent/clients/{cid}/supprimer", data={"csrf": csrf_of(client.get(f"/agent/clients/{cid}").text)}).status_code == 303
 def test_scan_restricted_to_firefighters(client):
     from app.db import SessionLocal
-    from app.models import ScanLog, Sticker, User
+    from app.models import ScanLog, Sticker
     from sqlalchemy import select
     login(client)
     customer_form(client, phone="70 41 00 01", first_name="Protégé", last_name="Secret")
@@ -655,54 +660,80 @@ def test_scan_restricted_to_firefighters(client):
     anon = TestClient(app, follow_redirects=False)
     fire = _firefighter(client, "Sergent Kaboré", "sergent-kabore@test.bf")
     agent, _ = _make_agent(client, "Awa Scan", "awa-scan@test.bf")
-    # visiteur : page « réservée », appel du 18, aucune donnée, aucune photo
+    # visiteur : page « réservée », appel du 18, aucune donnée, aucune photo, ni lien de connexion
     page = anon.get(f"/s/{token}")
     assert page.status_code == 200 and "réservées aux secours" in page.text and "tel:18" in page.text
     assert "Protégé" not in page.text and "tel:+226" not in page.text and "/photo" not in page.text
-    assert f"/connexion?next=/s/{token}" in page.text
-    # le pompier connecté voit la fiche complète
-    card = fire.get(f"/s/{token}").text
+    assert "application" in page.text and "/connexion" not in page.text
+    # sur le site, seul l'administrateur voit la fiche (numéros masqués)
+    card = client.get(f"/s/{token}").text
     assert "Protégé Secret" in card and "tel:+22671000001" in card
-    # agent et administrateur peuvent aussi la consulter (test après activation)
-    assert "Protégé Secret" in agent.get(f"/s/{token}").text and "Protégé Secret" in client.get(f"/s/{token}").text
-    # un pompier n'accède ni à l'espace agent, ni à l'administration, ni à l'application mobile
-    for url in ("/agent", "/agent/clients", "/agent/stock", "/admin", "/admin/scans", "/admin/stats-agents"):
-        assert fire.get(url).status_code in (403, 303), url
-    assert fire.get("/agent").status_code == 403 and fire.get("/admin").status_code == 403
-    # ... sauf à l'application mobile en lecture seule : fiche d'urgence, jamais l'activation
-    api = TestClient(app)
-    r = api.post("/api/agent/login", json={"email": "sergent-kabore@test.bf", "password": "unmotdepasse1"})
-    assert r.status_code == 200 and r.json()["user"]["role"] == "pompier"
-    h = {"Authorization": "Bearer " + r.json()["token"]}
-    assert api.get("/api/agent/me", headers=h).status_code == 200
-    assert api.get("/api/agent/options", headers=h).status_code == 403
-    assert api.get("/api/agent/stickers/lookup", params={"scan": token}, headers=h).status_code == 403
-    assert api.get("/api/agent/emergency", params={"scan": token}).status_code == 401
-    card_json = api.get("/api/agent/emergency", params={"scan": f"https://x/s/{token}"}, headers=h).json()
-    assert card_json["state"] == "ok" and card_json["full_name"] == "Protégé Secret" and card_json["contacts"]
-    assert api.get("/api/agent/emergency", params={"scan": "https://x/s/inconnuinconnu12"}, headers=h).json()["state"] == "inconnu"
-    # un agent ne peut pas lire une fiche d'urgence par l'API
-    ag = api.post("/api/agent/login", json={"email": "awa-scan@test.bf", "password": "unmotdepasse1"}).json()["token"]
-    assert api.get("/api/agent/emergency", params={"scan": token}, headers={"Authorization": f"Bearer {ag}"}).status_code == 403
-    assert fire.get("/pompier").status_code == 200 and "Sergent Kaboré" in fire.get("/pompier").text
-    # la connexion d'un pompier mène à son espace, pas à l'espace agent
-    other = TestClient(app, follow_redirects=False)
-    r = other.post("/connexion", data={"email": "sergent-kabore@test.bf", "password": "unmotdepasse1", "next": "/agent"})
-    assert r.headers["location"] == "/pompier"
-    r = other.post("/connexion", data={"email": "sergent-kabore@test.bf", "password": "unmotdepasse1", "next": f"/s/{token}"})
-    assert r.headers["location"] == f"/s/{token}"
-    # compte désactivé : plus de fiche
-    uid = re.search(r"/admin/agents/(\d+)/statut", client.get("/admin/agents").text.split("sergent-kabore@test.bf")[-1]).group(1)
-    client.post(f"/admin/agents/{uid}/statut", data={"csrf": csrf_of(client.get("/admin/agents").text)})
-    assert "Protégé" not in fire.get(f"/s/{token}").text
-    # traces : refus du visiteur et consultations nominatives
+    # le pompier consulte la fiche dans l'application ; l'agent n'y a pas droit
+    e = fire.emergency(token).json()
+    assert e["state"] == "ok" and e["full_name"] == "Protégé Secret"
+    assert agent.get("/api/agent/emergency", params={"scan": token}).status_code == 403
+    # le pompier ne peut pas se connecter au site, et son jeton n'ouvre rien sur le site
+    web = TestClient(app, follow_redirects=False)
+    r = web.post("/connexion", data={"email": "sergent-kabore@test.bf", "password": "unmotdepasse1"})
+    assert r.status_code == 403 and "application mobile" in r.text
+    for url in ("/agent", "/admin", "/admin/scans", f"/s/{token}/photo"):
+        assert fire.web(url) in (303, 404), url
+    assert "Protégé" not in TestClient(app).get(f"/s/{token}", headers=fire.h).text
+    # traces : refus du visiteur et consultation nominative
     with SessionLocal() as db:
         logs = list(db.scalars(select(ScanLog).join(Sticker).where(Sticker.token == token).order_by(ScanLog.id)))
-        who = {l.user.name if l.user else None for l in logs if l.result == "ok"}
-    assert [l.result for l in logs].count("restricted") >= 2 and "Sergent Kaboré" in who and "Awa Scan" in who
+        who = {l.user.name for l in logs if l.result == "ok" and l.user}
+    assert [l.result for l in logs].count("restricted") >= 2 and {"Sergent Kaboré", "Administrateur"} <= who
     journal = client.get("/admin/scans").text
     assert "Sergent Kaboré" in journal and "Visiteur non autorisé" in journal and "Accès refusé" in journal
     assert "Sergent Kaboré" in client.get("/admin/export/scans.csv").text
+    # compte désactivé : plus de fiche
+    uid = re.search(r"/admin/agents/(\d+)/statut", client.get("/admin/agents").text.split("sergent-kabore@test.bf")[-1]).group(1)
+    client.post(f"/admin/agents/{uid}/statut", data={"csrf": csrf_of(client.get("/admin/agents").text)})
+    assert fire.emergency(token).status_code == 401
     # un pompier ne peut pas recevoir de lot d'autocollants
     tok = csrf_of(client.get("/admin/lots").text)
     assert client.post("/admin/lots", data={"csrf": tok, "quantity": "2", "agent_id": uid}).status_code == 422
+def test_emergency_numbers_only_on_demand_and_logged(client):
+    from app.db import SessionLocal
+    from app.models import ScanLog, Sticker
+    from sqlalchemy import select
+    from app import config, security
+    login(client)
+    customer_form(client, phone="70 42 00 01", first_name="Masqué", last_name="Numéros")
+    with SessionLocal() as db:
+        token = db.scalar(select(Sticker).order_by(Sticker.id.desc())).token
+    fire = _firefighter(client, "Lieutenant Appel", "lieutenant-appel@test.bf")
+    agent, _ = _make_agent(client, "Awa Appel", "awa-appel@test.bf")
+    # la fiche ne contient AUCUN numéro
+    r = fire.emergency(token)
+    card = r.json()
+    assert card["state"] == "ok" and card["full_name"] == "Masqué Numéros"
+    assert "phone" not in card and all(set(k) == {"id", "name", "relation"} for k in card["contacts"])
+    assert not re.search(r"\+?226|7[01] ?\d\d ?\d\d|\d{8}", r.text.replace(token, ""))
+    # le numéro n'est donné qu'à l'appui sur « Appeler » : un contact, ou le conducteur
+    cid = card["contacts"][0]["id"]
+    call = fire.post(f"/api/agent/emergency/{token}/call", json={"contact_id": cid})
+    assert call.status_code == 200 and call.json()["phone"] == "+22671000001" and call.headers["cache-control"] == "no-store"
+    assert fire.post(f"/api/agent/emergency/{token}/call", json={}).json()["phone"] == "+22670420001"
+    # refus : agent, visiteur, contact d'un autre client, requête invalide, autocollant inconnu
+    assert agent.post(f"/api/agent/emergency/{token}/call", json={"contact_id": cid}).status_code == 403
+    assert TestClient(app).post(f"/api/agent/emergency/{token}/call", json={"contact_id": cid}).status_code == 401
+    assert fire.post(f"/api/agent/emergency/{token}/call", json={"contact_id": 999999}).status_code == 404
+    assert fire.post(f"/api/agent/emergency/{token}/call", json={"contact_id": "abc"}).status_code == 400
+    assert fire.post("/api/agent/emergency/inconnuinconnu123/call", json={}).status_code == 404
+    # chaque appel est consigné au nom du pompier, et visible dans le journal
+    with SessionLocal() as db:
+        calls = list(db.scalars(select(ScanLog).join(Sticker).where(Sticker.token == token, ScanLog.result == "call")))
+        callers = [c.user.name for c in calls]
+    assert callers == ["Lieutenant Appel"] * 2
+    assert "Appel lancé" in client.get("/admin/scans").text
+    # limite : impossible de collecter des numéros en rafale
+    security.reset_tries()
+    codes = [fire.post(f"/api/agent/emergency/{token}/call", json={}).status_code for _ in range(config.CALL_LIMIT + 2)]
+    assert codes[:config.CALL_LIMIT] == [200] * config.CALL_LIMIT and codes[config.CALL_LIMIT:] == [429, 429]
+    # autocollant désactivé : plus de numéro
+    security.reset_tries()
+    client.post(f"/agent/clients/{re.search(r'/clients/(\d+)', client.get('/agent/clients?q=Masqu').text).group(1)}/statut",
+                data={"csrf": csrf_of(client.get("/agent/clients?q=Masqu").text)})
+    assert fire.post(f"/api/agent/emergency/{token}/call", json={"contact_id": cid}).status_code == 404

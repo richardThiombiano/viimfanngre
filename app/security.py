@@ -88,5 +88,15 @@ def record_fail(key: str) -> None:
     _tries.setdefault(key, []).append(time.time())
 
 
+def rate_limited(key: str, limit: int, window: int) -> bool:
+    """Compte l'appel et dit si la limite est dépassée (en mémoire, un seul processus)."""
+    now_ = time.time()
+    hits = [t for t in _tries.get(key, []) if now_ - t < window]
+    if len(hits) >= limit:
+        _tries[key] = hits
+        return True
+    hits.append(now_)
+    _tries[key] = hits
+    return False
 def reset_tries() -> None:
     _tries.clear()

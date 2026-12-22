@@ -32,3 +32,5 @@ footer { margin-top: 36px; text-align: center; color: #6c7d74; font-size: 13px; 
 .idcard a { color: var(--text); } .mono { font-family: ui-monospace, Menlo, monospace; letter-spacing: .08em; }
 
 .lead a { color: #6ee7a8; text-decoration: underline; text-underline-offset: 3px; font-weight: 600; }
+
+.idcard a.dial { display: inline-flex; align-items: center; gap: 6px; color: var(--green, #1fc46f); font-weight: 700; } .idcard a.dial .icon { width: 18px; height: 18px; }

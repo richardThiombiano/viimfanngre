@@ -30,8 +30,8 @@ PRICE_FCFA = 2000
 COMMISSION_FCFA = int(os.environ.get("COMMISSION_FCFA", "0") or 0)  # commission par activation proposée par défaut
 MAX_CONTACTS = 5
 SESSION_MAX_AGE = 12 * 3600
-FIREFIGHTER_SESSION_MAX_AGE = 7 * 24 * 3600  # les pompiers restent connectés 7 jours (intervention sans mot de passe à saisir)
 EMERGENCY_NUMBER = os.environ.get("EMERGENCY_NUMBER", "18").strip() or "18"  # numéro des secours affiché aux visiteurs
+CALL_LIMIT, CALL_WINDOW = 20, 600  # un pompier : 20 demandes de numéro par 10 minutes
 MAX_TRIES, WINDOW = 5, 900  # 5 essais par 15 minutes
 
 if ENV == "production" and SECRET_KEY == "dev-secret-change-me":

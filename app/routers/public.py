@@ -10,7 +10,7 @@ from ..db import get_db
 from ..models import Customer, ScanLog, Sticker, User
 from ..security import hash_code, normalize_code, record_fail, too_many, verify_password
 from ..web import (CLIENT_COOKIE, SESSION_COOKIE, client_ip, new_session, redirect, render,
-                   require_client, session_limit, session_user, set_session)
+                   require_client, session_limit, session_user, set_session, WEB_ONLY_ADMIN_MESSAGE)
 
 router = APIRouter()
 
@@ -48,34 +48,14 @@ async def login(request: Request, db: Session = Depends(get_db)):
             record_fail(k)
         return render(request, "public/login.html", 401, next=nxt, email=email,
                       error="E-mail ou mot de passe incorrect.")
-    if user.is_firefighter:
-        # Un pompier n'a accès qu'aux fiches d'urgence : jamais à l'espace agent ou administration.
-        nxt = nxt if nxt.startswith("/s/") else "/pompier"
-    resp = redirect("/admin" if user.is_admin and nxt == "/agent" else nxt)
+    if not user.is_admin:
+        # Identifiants valides, mais le site est réservé aux administrateurs : aucune session n'est ouverte.
+        return render(request, "public/login.html", 403, next=nxt, email=email, error=WEB_ONLY_ADMIN_MESSAGE)
+    resp = redirect("/admin" if nxt == "/agent" else nxt)
     set_session(resp, SESSION_COOKIE, new_session(uid=user.id), max_age=session_limit(user))
     return resp
-@router.get("/pompier", response_class=HTMLResponse)
-def firefighter_home(request: Request, db: Session = Depends(get_db)):
-    user, sess = session_user(request, db)
-    if not user:
-        return redirect("/connexion?next=/pompier")
-    if not user.is_firefighter:
-        return redirect("/admin" if user.is_admin else "/agent")
-    request.state.session = sess
-    return render(request, "public/pompier.html", fighter=user)
-
-
-@router.post("/deconnexion")
-async def logout(request: Request):
-    resp = redirect("/")
-    resp.delete_cookie(SESSION_COOKIE)
-    resp.delete_cookie(CLIENT_COOKIE)
-    return resp
-
-
-# --- page de scan -----------------------------------------------------------
 def _can_view_card(user: User | None) -> bool:
-    """Seuls les sapeurs-pompiers (et l'équipe, pour tester) voient la fiche d'urgence d'un client."""
+    """Sur le site, seul un administrateur connecté voit la fiche (les pompiers la consultent dans l'application mobile)."""
     return bool(user)
 @router.get("/s/{token}", response_class=HTMLResponse)
 def scan(token: str, request: Request, db: Session = Depends(get_db)):
@@ -86,9 +66,9 @@ def scan(token: str, request: Request, db: Session = Depends(get_db)):
         resp = render(request, "public/scan_unknown.html", 404)
     elif sticker.status == "stock":
         # Autocollant vierge : aucune information. Un agent connecté passe directement à l'activation.
-        if viewer and not viewer.is_firefighter:
+        if viewer:
             return redirect(f"/agent/activer/{sticker.token}")
-        resp = render(request, "public/scan_blank.html", token=sticker.token, show_login=not viewer)
+        resp = render(request, "public/scan_blank.html", token=sticker.token)
     elif sticker.status != "active":
         db.add(ScanLog(sticker_id=sticker.id, result="inactive", user_id=viewer.id if viewer else None))
         db.commit()

@@ -68,7 +68,8 @@ Si le certificat n'est pas obtenu, la cause est presque toujours le DNS (le doma
 - [ ] Un client de test enregistré de bout en bout, **autocollant imprimé et QR code scanné avec un vrai téléphone** (le QR code d'environ 4 cm se lit bien ?).
 - [ ] La page de scan s'ouvre sur un téléphone en 4G, sans Wi-Fi.
 - [ ] Le test de restauration ci-dessous a été fait une fois.
-- [ ] Un compte **sapeur-pompier** est créé dans Équipe et testé : scan d'un autocollant activé avec ce compte (fiche visible), puis sans compte (page « réservée aux secours » et numéro d'appel correct).
+- [ ] Un compte **sapeur-pompier** est créé dans Équipe et testé **dans l'application mobile** : scan d'un autocollant activé (fiche visible), puis scan avec l'appareil photo du téléphone sans compte (page « réservée aux secours » et numéro d'appel correct).
+- [ ] Un compte **agent** est testé dans l'application mobile (connexion, scan, activation). Le site refuse les agents et les pompiers : seuls les administrateurs s'y connectent.
 - [ ] Le dossier de présentation est corrigé : il dit que la plateforme ne collecte « ni photo ». Elle collecte maintenant la photo, la date de naissance, le numéro de pièce d'identité et affiche nom, photo, âge et téléphone au scan, uniquement aux sapeurs-pompiers connectés.
 - [ ] Les formalités auprès de la **CIL** sont engagées (loi n° 001-2021/AN).
 - [ ] Les clients de test sont supprimés (fiche client, bouton « Supprimer les données »).

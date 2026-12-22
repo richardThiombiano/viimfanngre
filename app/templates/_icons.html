@@ -29,5 +29,5 @@
 {% macro icon(name) %}<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">{{ paths[name]|safe }}</svg>{% endmacro %}
 {% macro csrf_field(token) %}<input type="hidden" name="csrf" value="{{ token }}">{% endmacro %}
 {% macro flag_bf() %}<svg class="flag" viewBox="0 0 30 20" aria-label="Drapeau du Burkina Faso" role="img"><rect width="30" height="10" fill="#ef2b2d"/><rect y="10" width="30" height="10" fill="#009e49"/><polygon points="15.00,5.00 16.12,8.45 19.76,8.45 16.82,10.59 17.94,14.05 15.00,11.91 12.06,14.05 13.18,10.59 10.24,8.45 13.88,8.45" fill="#fcd116"/></svg>{% endmacro %}
-{% macro badge(status) %}<span class="badge {{ status }}">{{ {'active':'Actif','disabled':'Désactivé','replaced':'Remplacé','ok':'Scan réussi','inactive':'Autocollant inactif','stock':'En stock','void':'Annulé','restricted':'Accès refusé'}[status] }}</span>{% endmacro %}
+{% macro badge(status) %}<span class="badge {{ status }}">{{ {'active':'Actif','disabled':'Désactivé','replaced':'Remplacé','ok':'Scan réussi','inactive':'Autocollant inactif','stock':'En stock','void':'Annulé','restricted':'Accès refusé','call':'Appel lancé'}[status] }}</span>{% endmacro %}
 {% macro silhouette() %}<svg class="sil" viewBox="0 0 100 120" aria-hidden="true"><circle cx="50" cy="40" r="22"/><path d="M8 118c0-26 18-42 42-42s42 16 42 42z"/></svg>{% endmacro %}

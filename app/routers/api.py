@@ -7,8 +7,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from .. import config, services
 from ..db import get_db
-from ..models import Customer, ScanLog, Sticker, User
-from ..security import record_fail, too_many, verify_password
+from ..models import Contact, Customer, ScanLog, Sticker, User
+from ..security import rate_limited, record_fail, too_many, verify_password
 from ..web import client_ip
 router = APIRouter(prefix="/api/agent")
 TOKEN_MAX_AGE = 30 * 24 * 3600
@@ -136,11 +136,38 @@ def emergency(scan: str, user: User = Depends(require_mobile_firefighter), db: S
     return JSONResponse({
         "state": "ok", "code": st.code, "token": st.token, "full_name": c.full_name, "first_name": c.first_name,
         "age": c.age, "birth_date": c.birth_date.isoformat() if c.birth_date else None,
-        "blood_group": c.blood_group, "allergy": c.allergy, "phone": c.phone,
+        "blood_group": c.blood_group, "allergy": c.allergy,
         "id_number_masked": _mask_id(c.id_number) if c.id_number else "",
         "has_photo": bool(c.photo_path),
-        "contacts": [{"name": k.name, "relation": k.relation, "phone": k.phone} for k in c.contacts],
+        # Aucun numéro dans la fiche : il n'est donné qu'au moment d'appeler (voir /emergency/{token}/call).
+        "contacts": [{"id": k.id, "name": k.name, "relation": k.relation} for k in c.contacts],
     }, headers=headers)
+@router.post("/emergency/{token}/call")
+async def emergency_call(token: str, request: Request, user: User = Depends(require_mobile_firefighter),
+                         db: Session = Depends(get_db)):
+    """Donne le numéro à appeler (un contact, ou le conducteur si `contact_id` est vide) et le consigne au nom du pompier."""
+    try:
+        body = await request.json()
+        raw = body.get("contact_id")
+        contact_id = int(raw) if raw not in (None, "") else None
+    except Exception:
+        raise HTTPException(400, "Requête invalide.")
+    if rate_limited(f"call:{user.id}", config.CALL_LIMIT, config.CALL_WINDOW):
+        raise HTTPException(429, "Trop de demandes de numéro. Réessayez dans quelques minutes.")
+    st = _sticker(db, token)
+    c = db.get(Customer, st.customer_id) if st and st.status == "active" else None
+    if not c:
+        raise HTTPException(404, "Fiche introuvable ou autocollant désactivé.")
+    if contact_id is None:
+        phone = c.phone
+    else:
+        k = db.get(Contact, contact_id)
+        if not k or k.customer_id != c.id:
+            raise HTTPException(404, "Contact introuvable.")
+        phone = k.phone
+    db.add(ScanLog(sticker_id=st.id, result="call", user_id=user.id))
+    db.commit()
+    return JSONResponse({"phone": phone}, headers={"Cache-Control": "no-store"})
 @router.get("/emergency/{token}/photo")
 def emergency_photo(token: str, user: User = Depends(require_mobile_firefighter), db: Session = Depends(get_db)):
     st = _sticker(db, token)
